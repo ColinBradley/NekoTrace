@@ -12,6 +12,13 @@ const DEFAULT_FONT_FAMILY = "monospace";
 // These are the OpenTelemetry names for it, but what identifies a clock is up to whoever is exporting.
 const DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES = ["service.instance.id", "service.name"];
 
+// A shift+click that barely moved would otherwise zoom to a sliver.
+const MIN_ZOOM_SELECTION_CSS_PIXELS = 4;
+
+// Span times are epoch milliseconds in a double, which resolves to a fraction of a microsecond. Zoomed
+// in further than this, what moves on screen is rounding rather than timing.
+const MIN_VISIBLE_WINDOW_MS = 0.001;
+
 export class TraceRenderer {
 
     private readonly canvasElement: HTMLCanvasElement;
@@ -61,6 +68,8 @@ export class TraceRenderer {
     private panPointerX = 0;
     private panPointerY = 0;
 
+    private zoomSelection?: ZoomSelection;
+
     private readonly selectedSpansParents = new Set<SpanItem>();
     private readonly hotSpansParents = new Set<SpanItem>();
     private hotSpan?: SpanItem;
@@ -95,6 +104,7 @@ export class TraceRenderer {
         canvasElement.addEventListener("dblclick", this.canvasElement_dblclick);
         canvasElement.addEventListener("pointerout", this.canvasElement_pointerout);
         canvasElement.addEventListener("wheel", this.canvasElement_wheel);
+        canvasElement.addEventListener("lostpointercapture", this.canvasElement_lostpointercapture);
 
         this.resizeObserver = new ResizeObserver(this.canvasElement_resized);
 
@@ -123,6 +133,8 @@ export class TraceRenderer {
     public timeLineColor = "#FFF6";
     public hoverTextBackgroundColor = "#000C";
     public hoverTextColor = "#FFF";
+    public zoomSelectionShadeColor = "#0009";
+    public zoomSelectionBorderColor = "#FFFC";
 
     public spanBackgroundColors = [
         "#3A4B33",
@@ -161,6 +173,8 @@ export class TraceRenderer {
         this.timeLineColor = read("--neko-trace-time-line-color", this.timeLineColor);
         this.hoverTextBackgroundColor = read("--neko-trace-hover-text-background-color", this.hoverTextBackgroundColor);
         this.hoverTextColor = read("--neko-trace-hover-text-color", this.hoverTextColor);
+        this.zoomSelectionShadeColor = read("--neko-trace-zoom-selection-shade-color", this.zoomSelectionShadeColor);
+        this.zoomSelectionBorderColor = read("--neko-trace-zoom-selection-border-color", this.zoomSelectionBorderColor);
 
         const palette = splitList(read("--neko-trace-span-colors", ""));
 
@@ -300,6 +314,21 @@ export class TraceRenderer {
         this.pointerX = e.offsetX * devicePixelRatioCache;
         this.pointerY = e.offsetY * devicePixelRatioCache;
 
+        if (this.zoomSelection !== undefined) {
+            // The pointerup or the Shift keyup can go to another window entirely, and this is the next
+            // chance to notice either is gone.
+            if (!e.shiftKey || (e.buttons & 1) === 0) {
+                this.cancelZoomSelection();
+                return;
+            }
+
+            this.zoomSelection.endX = this.clampToCanvasX(this.pointerX);
+            this.zoomSelection.pointerY = this.pointerY;
+
+            this.render();
+            return;
+        }
+
         if (this.isPanning) {
             // Measured off the pointer rather than taken from movementX, so the view keeps pace with the
             // cursor: these are device pixels, which is what left and top are in, and movementX is not.
@@ -316,6 +345,15 @@ export class TraceRenderer {
     };
 
     private readonly canvasElement_pointerdown = (e: PointerEvent) => {
+        if (this.zoomSelection !== undefined) {
+            return;
+        }
+
+        if (e.shiftKey && e.button === 0) {
+            this.beginZoomSelection(e);
+            return;
+        }
+
         this.canvasElement.setPointerCapture(e.pointerId);
         this.canvasElement.classList.add("panning");
 
@@ -329,12 +367,132 @@ export class TraceRenderer {
     };
 
     private readonly canvasElement_pointerup = (e: PointerEvent) => {
+        if (this.zoomSelection !== undefined) {
+            if (e.pointerId !== this.zoomSelection.pointerId) {
+                return;
+            }
+
+            const selection = this.endZoomSelection()!;
+
+            if (e.type === "pointerup") {
+                this.zoomToPixelRange(selection.startX, this.clampToCanvasX(e.offsetX * devicePixelRatioCache));
+            }
+
+            this.setHotSpan();
+            this.render();
+            return;
+        }
+
         if (this.isPanning) {
             this.canvasElement.releasePointerCapture(e.pointerId);
             this.canvasElement.classList.remove("panning");
             this.isPanning = false;
         }
     };
+
+    /** pointerup has already ended the drag by the time this fires, so one still running lost its capture some other way. */
+    private readonly canvasElement_lostpointercapture = (e: PointerEvent) => {
+        if (e.pointerId === this.zoomSelection?.pointerId) {
+            this.cancelZoomSelection();
+        }
+    };
+
+    private readonly window_keydown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") {
+            this.cancelZoomSelection();
+        }
+    };
+
+    private readonly window_keyup = (e: KeyboardEvent) => {
+        if (e.key === "Shift") {
+            this.cancelZoomSelection();
+        }
+    };
+
+    private cancelZoomSelection() {
+        if (this.endZoomSelection() === undefined) {
+            return;
+        }
+
+        this.setHotSpan();
+        this.render();
+    }
+
+    private beginZoomSelection(e: PointerEvent) {
+        this.canvasElement.setPointerCapture(e.pointerId);
+        this.canvasElement.classList.add("zoom-selecting");
+
+        const x = this.clampToCanvasX(e.offsetX * devicePixelRatioCache);
+
+        this.zoomSelection = {
+            pointerId: e.pointerId,
+            startX: x,
+            endX: x,
+            pointerY: e.offsetY * devicePixelRatioCache,
+        };
+
+        // Following the spans the drag sweeps across would churn the detail panel for nothing.
+        this.hotSpan = undefined;
+        this.hotSpansParents.clear();
+        this.reportActiveSpan();
+
+        // Listened for on the window because the canvas never takes focus.
+        window.addEventListener("keydown", this.window_keydown);
+        window.addEventListener("keyup", this.window_keyup);
+
+        this.render();
+    }
+
+    private endZoomSelection(): ZoomSelection | undefined {
+        const selection = this.zoomSelection;
+
+        if (selection === undefined) {
+            return undefined;
+        }
+
+        this.zoomSelection = undefined;
+
+        window.removeEventListener("keydown", this.window_keydown);
+        window.removeEventListener("keyup", this.window_keyup);
+        this.canvasElement.classList.remove("zoom-selecting");
+
+        // After a pointercancel the pointer can be gone, and releasing one that is throws.
+        if (this.canvasElement.hasPointerCapture(selection.pointerId)) {
+            this.canvasElement.releasePointerCapture(selection.pointerId);
+        }
+
+        return selection;
+    }
+
+    /** Fits a range of canvas x to the canvas width, holding its centre still when the zoom limit cuts it short. */
+    private zoomToPixelRange(fromX: number, toX: number) {
+        const selectionWidth = Math.abs(toX - fromX);
+
+        if (selectionWidth < MIN_ZOOM_SELECTION_CSS_PIXELS * devicePixelRatioCache) {
+            return;
+        }
+
+        const canvasWidth = this.canvasElement.width;
+        const centreContentPosition = (((fromX + toX) / 2) - this.left) / (canvasWidth * this.zoomRatio);
+
+        this.zoomRatio = this.clampZoomRatio(this.zoomRatio * (canvasWidth / selectionWidth));
+        this.left = (canvasWidth / 2) - (centreContentPosition * (canvasWidth * this.zoomRatio));
+
+        this.updateSpanLocations();
+    }
+
+    /** Never short of fitting the whole trace, so a trace shorter than the limit can still be reset. */
+    private get maxZoomRatio(): number {
+        return Math.max(1, this.durationMs / MIN_VISIBLE_WINDOW_MS);
+    }
+
+    private clampZoomRatio(zoomRatio: number): number {
+        return Math.min(zoomRatio, this.maxZoomRatio);
+    }
+
+    private clampToCanvasX(x: number): number {
+        return Math.min(Math.max(x, 0), this.canvasElement.width);
+    }
 
     private readonly canvasElement_dblclick = () => {
         // Reset
@@ -388,7 +546,7 @@ export class TraceRenderer {
             const zoomIntensity = isTrackpad ? 0.05 : 0.3;
             const scale = e.deltaY > 0 ? (1 - zoomIntensity) : (1 + zoomIntensity);
 
-            this.zoomRatio *= scale;
+            this.zoomRatio = this.clampZoomRatio(this.zoomRatio * scale);
 
             this.left = this.pointerX - (scrolledContentPosition * (this.canvasElement.width * this.zoomRatio));
 
@@ -777,6 +935,16 @@ export class TraceRenderer {
             }
         }
 
+        // Shaded under the time line, which is cleared and redrawn next, so the axis stays readable.
+        if (this.zoomSelection !== undefined) {
+            const left = Math.min(this.zoomSelection.startX, this.zoomSelection.endX);
+            const right = Math.max(this.zoomSelection.startX, this.zoomSelection.endX);
+
+            this.canvasContext.fillStyle = this.zoomSelectionShadeColor;
+            this.canvasContext.fillRect(0, 0, left, this.canvasElement.height);
+            this.canvasContext.fillRect(right, 0, this.canvasElement.width - right, this.canvasElement.height);
+        }
+
         this.canvasContext.clearRect(0, 0, this.canvasElement.width, this.timeLineHeight);
         this.canvasContext.fillStyle = this.timeOffsetTextColor;
 
@@ -785,16 +953,7 @@ export class TraceRenderer {
         const msToPixels = (this.canvasElement.width / this.durationMs) * this.zoomRatio;
         const timeWindowMs = this.canvasElement.width / msToPixels;
 
-        const getTimeText = (timeMs: number) =>
-            timeMs === 0
-                ? "0"
-                : timeWindowMs < 0.0001
-                    ? +(timeMs * 1000000).toFixed(3) + "ns"
-                    : timeWindowMs < 1
-                        ? +(timeMs * 1000).toFixed(3) + "µs"
-                        : timeWindowMs <= 1000
-                            ? +timeMs.toFixed(3) + "ms"
-                            : +(timeMs / 1000).toFixed(3) + "s";
+        const getTimeText = (timeMs: number) => formatTimeOffset(timeMs, timeWindowMs);
 
         for (let segmentIndex = 0; segmentIndex < timeSegments; segmentIndex++) {
             const left = Math.round(segmentIndex * segmentWidth);
@@ -812,31 +971,92 @@ export class TraceRenderer {
             // Time text
             const timeText = getTimeText((this.pointerX - this.left) / msToPixels);
 
+            const timeTextWidth = (timeText.length + 2) * this.characterPixelWidth;
+            const timeTextLeft = this.getHoverLabelLeft(this.pointerX, timeTextWidth);
+
             this.canvasContext.fillStyle = this.hoverTextBackgroundColor;
             this.canvasContext.textBaseline = "top";
-            this.canvasContext.fillRect(this.pointerX + 1, 0, (timeText.length + 2) * this.characterPixelWidth, this.fontSize);
+            this.canvasContext.fillRect(timeTextLeft, 0, timeTextWidth, this.fontSize);
 
             this.canvasContext.fillStyle = this.hoverTextColor;
             this.canvasContext.fillText(
                 timeText,
-                this.pointerX + this.characterPixelWidth,
+                timeTextLeft + this.characterPixelWidth - 1,
                 0
             );
 
             if (this.hotSpan !== undefined) {
-                const padding = this.spanInnerPadding * 2;
-                const itemHeight = this.fontSize + padding;
-
-                this.canvasContext.fillStyle = this.hoverTextBackgroundColor;
-                this.canvasContext.fillRect(this.pointerX + 1, this.pointerY + (itemHeight * 2), ((this.hotSpan.name.length + 2) * this.characterPixelWidth) + padding, itemHeight);
-                this.canvasContext.fillRect(this.pointerX + 1, this.pointerY + (itemHeight * 3), (this.hotSpan.durationText.length + 2) * this.characterPixelWidth + padding, itemHeight);
-
-                this.canvasContext.fillStyle = this.hoverTextColor;
-                this.canvasContext.textBaseline = "top";
-                this.canvasContext.fillText(this.hotSpan.name, this.pointerX + this.characterPixelWidth, this.pointerY + (itemHeight * 2) + this.spanInnerPadding);
-                this.canvasContext.fillText(this.hotSpan.durationText, this.pointerX + this.characterPixelWidth, this.pointerY + (itemHeight * 3) + this.spanInnerPadding);
+                this.renderTooltip([this.hotSpan.name, this.hotSpan.durationText], this.pointerX, this.pointerY);
             }
         }
+
+        if (this.zoomSelection !== undefined) {
+            this.renderZoomSelection(this.zoomSelection, msToPixels);
+        }
+    }
+
+    /** The edges and the tooltip. The shade outside the edges goes on earlier, under the time line. */
+    private renderZoomSelection(selection: ZoomSelection, msToPixels: number) {
+        const left = Math.min(selection.startX, selection.endX);
+        const right = Math.max(selection.startX, selection.endX);
+        const borderWidth = Math.max(1, Math.round(devicePixelRatioCache));
+
+        this.canvasContext.fillStyle = this.zoomSelectionBorderColor;
+        this.canvasContext.fillRect(left, 0, borderWidth, this.canvasElement.height);
+        this.canvasContext.fillRect(right - borderWidth, 0, borderWidth, this.canvasElement.height);
+
+        // A release this narrow doesn't zoom.
+        if (right - left < MIN_ZOOM_SELECTION_CSS_PIXELS * devicePixelRatioCache) {
+            return;
+        }
+
+        // What the release will show, which the zoom limit can widen about the centre.
+        const centreMs = (((left + right) / 2) - this.left) / msToPixels;
+        const windowMs = Math.max((right - left) / msToPixels, this.durationMs / this.maxZoomRatio);
+        const startMs = centreMs - (windowMs / 2);
+        const endMs = centreMs + (windowMs / 2);
+
+        this.renderTooltip(
+            [
+                "Zoom to",
+                `${formatTimeOffset(startMs, windowMs)} → ${formatTimeOffset(endMs, windowMs)}`,
+                formatDuration(windowMs),
+            ],
+            selection.endX,
+            selection.pointerY
+        );
+    }
+
+    /** One background per line, starting two lines down so the pointer doesn't cover the first. */
+    private renderTooltip(lines: string[], pointerX: number, pointerY: number) {
+        const padding = this.spanInnerPadding * 2;
+        const itemHeight = this.fontSize + padding;
+
+        const lineWidths = lines.map(line => ((line.length + 2) * this.characterPixelWidth) + padding);
+
+        // Placed by the widest line and flipped as a block, so the lines never end up either side of the pointer.
+        const isFlipped = this.getHoverLabelLeft(pointerX, Math.max(...lineWidths)) < pointerX;
+
+        this.canvasContext.textBaseline = "top";
+
+        for (const [index, line] of lines.entries()) {
+            const top = pointerY + (itemHeight * (index + 2));
+            const width = lineWidths[index]!;
+            const left = isFlipped ? pointerX - 1 - width : pointerX + 1;
+
+            this.canvasContext.fillStyle = this.hoverTextBackgroundColor;
+            this.canvasContext.fillRect(left, top, width, itemHeight);
+
+            this.canvasContext.fillStyle = this.hoverTextColor;
+            this.canvasContext.fillText(line, left + this.characterPixelWidth - 1, top + this.spanInnerPadding);
+        }
+    }
+
+    /** Just right of the pointer, or just left of it when the label would run off the canvas. */
+    private getHoverLabelLeft(pointerX: number, width: number): number {
+        return pointerX + 1 + width > this.canvasElement.width
+            ? pointerX - 1 - width
+            : pointerX + 1;
     }
 
     private renderSpanBackground(span: SpanItem) {
@@ -964,10 +1184,26 @@ export class TraceRenderer {
         this.canvasElement.removeEventListener("dblclick", this.canvasElement_dblclick);
         this.canvasElement.removeEventListener("pointerout", this.canvasElement_pointerout);
         this.canvasElement.removeEventListener("wheel", this.canvasElement_wheel);
+        this.canvasElement.removeEventListener("lostpointercapture", this.canvasElement_lostpointercapture);
+        window.removeEventListener("keydown", this.window_keydown);
+        window.removeEventListener("keyup", this.window_keyup);
 
         this.resizeObserver.disconnect();
         this.devicePixelRatioQuery?.removeEventListener("change", this.devicePixelRatio_changed);
     }
+}
+
+/** A time on the axis, in the unit that suits the width of the window it sits in rather than its own size. */
+function formatTimeOffset(timeMs: number, timeWindowMs: number): string {
+    return timeMs === 0
+        ? "0"
+        : timeWindowMs < 0.0001
+            ? +(timeMs * 1000000).toFixed(3) + "ns"
+            : timeWindowMs < 1
+                ? +(timeMs * 1000).toFixed(3) + "µs"
+                : timeWindowMs <= 1000
+                    ? +timeMs.toFixed(3) + "ms"
+                    : +(timeMs / 1000).toFixed(3) + "s";
 }
 
 function* getSpansDepthFirst(span: SpanItem): Generator<SpanItem, void, unknown> {
@@ -1112,4 +1348,12 @@ function populateParents(parents: Set<SpanItem>, span: SpanItem): void {
         parents.add(current);
         current = current.parent;
     }
+}
+
+/** A shift+drag in progress, in canvas device pixels. */
+interface ZoomSelection {
+    readonly pointerId: number;
+    readonly startX: number;
+    endX: number;
+    pointerY: number;
 }

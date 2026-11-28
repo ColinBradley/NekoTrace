@@ -30,4 +30,5 @@ Neko means cat in Japanese, cats are small and cute. They are not dogs with lots
 - `MouseWheel` to zoom in and out.
 - `Alt + MouseWheel` to scroll vertically.
 - `Alt + Shift + MouseWheel` to scroll horizontally.
+- `Shift` + click and drag to zoom to a time range. `Escape` or releasing `Shift` cancels.
 - Double click to reset zoom and location.

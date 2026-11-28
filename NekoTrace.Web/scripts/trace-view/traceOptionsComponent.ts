@@ -50,6 +50,7 @@ const TIPS = [
     "<code>MouseWheel</code> to zoom in and out.",
     "<code>Alt + MouseWheel</code> to scroll vertically.",
     "<code>Alt + Shift + MouseWheel</code> to scroll horizontally.",
+    "<code>Shift</code> + click and drag to zoom to a time range. <code>Escape</code> or releasing <code>Shift</code> cancels.",
     "Double click to reset zoom and location.",
 ];
 
