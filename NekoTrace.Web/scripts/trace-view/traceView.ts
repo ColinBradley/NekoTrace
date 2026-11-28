@@ -19,6 +19,11 @@ const MIN_ZOOM_SELECTION_CSS_PIXELS = 4;
 // in further than this, what moves on screen is rounding rather than timing.
 const MIN_VISIBLE_WINDOW_MS = 0.001;
 
+const VIEW_ANIMATION_DURATION_MS = 200;
+
+// Wheel ticks come in runs and each one restarts the animation, so a full length one trails the wheel.
+const WHEEL_ANIMATION_DURATION_MS = VIEW_ANIMATION_DURATION_MS / 2;
+
 export class TraceRenderer {
 
     private readonly canvasElement: HTMLCanvasElement;
@@ -67,6 +72,8 @@ export class TraceRenderer {
      */
     private panPointerX = 0;
     private panPointerY = 0;
+
+    private viewAnimation?: ViewAnimation;
 
     private zoomSelection?: ZoomSelection;
 
@@ -332,8 +339,7 @@ export class TraceRenderer {
         if (this.isPanning) {
             // Measured off the pointer rather than taken from movementX, so the view keeps pace with the
             // cursor: these are device pixels, which is what left and top are in, and movementX is not.
-            this.left += this.pointerX - this.panPointerX;
-            this.top += this.pointerY - this.panPointerY;
+            this.panBy(this.pointerX - this.panPointerX, this.pointerY - this.panPointerY);
 
             this.panPointerX = this.pointerX;
             this.panPointerY = this.pointerY;
@@ -350,6 +356,8 @@ export class TraceRenderer {
         }
 
         if (e.shiftKey && e.button === 0) {
+            // The band is drawn against the view as it stands, which has to hold still under it.
+            this.stopViewAnimation();
             this.beginZoomSelection(e);
             return;
         }
@@ -474,11 +482,72 @@ export class TraceRenderer {
 
         const canvasWidth = this.canvasElement.width;
         const centreContentPosition = (((fromX + toX) / 2) - this.left) / (canvasWidth * this.zoomRatio);
+        const zoomRatio = this.clampZoomRatio(this.zoomRatio * (canvasWidth / selectionWidth));
 
-        this.zoomRatio = this.clampZoomRatio(this.zoomRatio * (canvasWidth / selectionWidth));
-        this.left = (canvasWidth / 2) - (centreContentPosition * (canvasWidth * this.zoomRatio));
+        this.animateViewTo({
+            zoomRatio,
+            left: (canvasWidth / 2) - (centreContentPosition * (canvasWidth * zoomRatio)),
+            top: this.top,
+        });
+    }
+
+    private animateViewTo(target: ViewState, durationMs = VIEW_ANIMATION_DURATION_MS) {
+        this.stopViewAnimation();
+
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            this.applyView(target);
+            return;
+        }
+
+        this.viewAnimation = {
+            from: { zoomRatio: this.zoomRatio, left: this.left, top: this.top },
+            to: target,
+            startTimeMs: performance.now(),
+            durationMs,
+            frameId: requestAnimationFrame(this.viewAnimation_frame),
+        };
+    }
+
+    /** Leaves the view wherever the animation had got to, for whatever interrupted it to carry on from. */
+    private stopViewAnimation() {
+        if (this.viewAnimation === undefined) {
+            return;
+        }
+
+        cancelAnimationFrame(this.viewAnimation.frameId);
+        this.viewAnimation = undefined;
+    }
+
+    private readonly viewAnimation_frame = (timeMs: number) => {
+        const animation = this.viewAnimation;
+
+        if (animation === undefined) {
+            return;
+        }
+
+        // A frame's timestamp is when the frame began, which can be a little before the animation did.
+        const progress = Math.min(1, Math.max(0, (timeMs - animation.startTimeMs) / animation.durationMs));
+
+        if (progress < 1) {
+            animation.frameId = requestAnimationFrame(this.viewAnimation_frame);
+            this.applyView(interpolateView(animation.from, animation.to, this.canvasElement.width, easeOutCubic(progress)));
+        } else {
+            this.viewAnimation = undefined;
+            this.applyView(animation.to);
+        }
+    };
+
+    private applyView(view: ViewState) {
+        this.zoomRatio = view.zoomRatio;
+        this.left = view.left;
+        this.top = view.top;
 
         this.updateSpanLocations();
+
+        // The spans move under a pointer that doesn't.
+        this.setHotSpan();
+
+        this.render();
     }
 
     /** Never short of fitting the whole trace, so a trace shorter than the limit can still be reset. */
@@ -496,11 +565,7 @@ export class TraceRenderer {
 
     private readonly canvasElement_dblclick = () => {
         // Reset
-        this.zoomRatio = 1;
-        this.top = this.timeLineHeight;
-        this.left = 0;
-
-        this.updateSpanLocations();
+        this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
 
         this.setSelectedSpan(undefined);
 
@@ -534,27 +599,53 @@ export class TraceRenderer {
             const deltaX = e.shiftKey ? e.deltaY : e.deltaX;
             const deltaY = e.shiftKey ? e.deltaX : e.deltaY;
 
-            this.left -= Math.round(deltaX * scrollFactor);
-            this.top -= Math.round(deltaY * scrollFactor);
+            this.panBy(-Math.round(deltaX * scrollFactor), -Math.round(deltaY * scrollFactor));
         } else if (isHorizontalScroll) {
             // Pan via horizontal scrolling
-            this.left -= Math.round(e.deltaX * scrollFactor);
+            this.panBy(-Math.round(e.deltaX * scrollFactor), 0);
         } else {
             // Zoom
-            const scrolledContentPosition = (this.pointerX - this.left) / (this.canvasElement.width * this.zoomRatio);
-
             const zoomIntensity = isTrackpad ? 0.05 : 0.3;
             const scale = e.deltaY > 0 ? (1 - zoomIntensity) : (1 + zoomIntensity);
 
-            this.zoomRatio = this.clampZoomRatio(this.zoomRatio * scale);
+            // A tick landing mid-animation builds on where the view was heading, or a fast spin would get
+            // a single tick's worth of zoom from wherever the view had reached.
+            const zoomRatio = this.clampZoomRatio((this.viewAnimation?.to.zoomRatio ?? this.zoomRatio) * scale);
 
-            this.left = this.pointerX - (scrolledContentPosition * (this.canvasElement.width * this.zoomRatio));
+            // Anchored on what is under the pointer now rather than at the animation's end, since that is
+            // what the reader is looking at.
+            const scrolledContentPosition = (this.pointerX - this.left) / (this.canvasElement.width * this.zoomRatio);
 
-            this.updateSpanLocations();
+            const target = {
+                zoomRatio,
+                left: this.pointerX - (scrolledContentPosition * (this.canvasElement.width * zoomRatio)),
+                top: this.viewAnimation?.to.top ?? this.top,
+            };
+
+            this.animateViewTo(target, WHEEL_ANIMATION_DURATION_MS);
+
+            return;
         }
 
         this.render();
     };
+
+    /** Moves the animation's whole path along with the view, so a zoom in flight carries on rather than snapping back. */
+    private panBy(deltaX: number, deltaY: number) {
+        this.left += deltaX;
+        this.top += deltaY;
+
+        const animation = this.viewAnimation;
+
+        if (animation === undefined) {
+            return;
+        }
+
+        const shift = (view: ViewState): ViewState => ({ ...view, left: view.left + deltaX, top: view.top + deltaY });
+
+        animation.from = shift(animation.from);
+        animation.to = shift(animation.to);
+    }
 
     private readonly canvasElement_resized = (entries: ResizeObserverEntry[]) => {
         const devicePixelBox = entries[entries.length - 1]?.devicePixelContentBoxSize?.[0];
@@ -1188,9 +1279,35 @@ export class TraceRenderer {
         window.removeEventListener("keydown", this.window_keydown);
         window.removeEventListener("keyup", this.window_keyup);
 
+        this.stopViewAnimation();
         this.resizeObserver.disconnect();
         this.devicePixelRatioQuery?.removeEventListener("change", this.devicePixelRatio_changed);
     }
+}
+
+/**
+ * The view part way from one to another. Zoom is interpolated geometrically, about the one content
+ * position that sits at the same screen x in both views, so everything on screen moves steadily one way.
+ * Interpolating left linearly against a geometric zoom swings the target off screen and back.
+ */
+function interpolateView(from: ViewState, to: ViewState, canvasWidth: number, progress: number): ViewState {
+    const top = from.top + ((to.top - from.top) * progress);
+    const zoomChange = to.zoomRatio / from.zoomRatio;
+
+    // With no change of zoom there is no fixed point, only a pan.
+    if (Math.abs(zoomChange - 1) < 1e-9) {
+        return { zoomRatio: to.zoomRatio, left: from.left + ((to.left - from.left) * progress), top };
+    }
+
+    const fixedContentPosition = (from.left - to.left) / (canvasWidth * (to.zoomRatio - from.zoomRatio));
+    const fixedX = from.left + (fixedContentPosition * canvasWidth * from.zoomRatio);
+    const zoomRatio = from.zoomRatio * (zoomChange ** progress);
+
+    return { zoomRatio, left: fixedX - (fixedContentPosition * canvasWidth * zoomRatio), top };
+}
+
+function easeOutCubic(progress: number): number {
+    return 1 - ((1 - progress) ** 3);
 }
 
 /** A time on the axis, in the unit that suits the width of the window it sits in rather than its own size. */
@@ -1356,4 +1473,18 @@ interface ZoomSelection {
     readonly startX: number;
     endX: number;
     pointerY: number;
+}
+
+interface ViewState {
+    readonly zoomRatio: number;
+    readonly left: number;
+    readonly top: number;
+}
+
+interface ViewAnimation {
+    from: ViewState;
+    to: ViewState;
+    readonly startTimeMs: number;
+    readonly durationMs: number;
+    frameId: number;
 }
