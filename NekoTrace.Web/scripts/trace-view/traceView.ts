@@ -1,5 +1,5 @@
 import { formatDuration } from "./localValueFormatting.ts";
-import { getSelfTimeText } from "./selfTime.ts";
+import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
 import type { TraceViewOptions } from "./urlState.ts";
 
@@ -15,6 +15,9 @@ const DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES = ["service.instance.id", "service.nam
 
 // A shift+click that barely moved would otherwise zoom to a sliver.
 const MIN_ZOOM_SELECTION_CSS_PIXELS = 4;
+
+// Narrower than this the shading can't be made out, and most spans of a big trace are, zoomed out.
+const MIN_CHILD_TIME_SHADING_CSS_PIXELS = 3;
 
 // Span times are epoch milliseconds in a double, which resolves to a fraction of a microsecond. Zoomed
 // in further than this, what moves on screen is rounding rather than timing.
@@ -96,6 +99,7 @@ export class TraceRenderer {
     private hiddenSpanIds = new Set<string>();
     private groupSpans = true;
     private adjustClockSkew = false;
+    private highlightSelfTime = true;
     private clockGroupAttributeNames = DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES;
 
     /** The shift applied to each clock, keyed by SpanItem.clockGroup. Undefined until it is solved for. */
@@ -132,7 +136,8 @@ export class TraceRenderer {
     }
 
     public spanErrorOverlayColor = "rgba(255, 0, 0, .7)";
-    public spanParentOverlayColor = "rgba(0, 0, 0, .3)";
+    public spanParentOverlayColor = "rgba(255, 255, 255, .2)";
+    public spanChildTimeOverlayColor = "rgba(24, 24, 24, .8)";
     public spanActiveBorderColor = "#dd8451";
     public spanHotBorderColor = "#FF8644";
     public spanTransitionBorderColor = "#CCC9";
@@ -173,6 +178,7 @@ export class TraceRenderer {
 
         this.spanErrorOverlayColor = read("--neko-trace-span-error-overlay-color", this.spanErrorOverlayColor);
         this.spanParentOverlayColor = read("--neko-trace-span-parent-overlay-color", this.spanParentOverlayColor);
+        this.spanChildTimeOverlayColor = read("--neko-trace-span-child-time-overlay-color", this.spanChildTimeOverlayColor);
         this.spanActiveBorderColor = read("--neko-trace-span-active-border-color", this.spanActiveBorderColor);
         this.spanHotBorderColor = read("--neko-trace-span-hot-border-color", this.spanHotBorderColor);
         this.spanTransitionBorderColor = read("--neko-trace-span-transition-border-color", this.spanTransitionBorderColor);
@@ -694,15 +700,21 @@ export class TraceRenderer {
             || options.groupSpans !== this.groupSpans
             || !isSameSet(options.hiddenSpanNames, this.hiddenSpanNames)
             || !isSameSet(options.hiddenSpanIds, this.hiddenSpanIds);
+        const isRenderNeeded = options.highlightSelfTime !== this.highlightSelfTime;
 
         this.groupSpans = options.groupSpans;
         this.adjustClockSkew = options.adjustClockSkew;
+        this.highlightSelfTime = options.highlightSelfTime;
         this.hiddenSpanNames = options.hiddenSpanNames;
         this.hiddenSpanIds = options.hiddenSpanIds;
 
         this.applySelectedSpanId(options.selectedSpanId);
 
         if (!isArrangeNeeded) {
+            if (isRenderNeeded) {
+                this.render();
+            }
+
             return;
         }
 
@@ -918,6 +930,8 @@ export class TraceRenderer {
         this.canvasContext.font = `${this.fontSize}px monospace`;
         this.canvasContext.textBaseline = "middle";
 
+        const minChildTimeShadingPixelWidth = MIN_CHILD_TIME_SHADING_CSS_PIXELS * devicePixelRatioCache;
+
         for (const span of this.filteredSpans) {
             if (
                 // Off screen to the left
@@ -940,6 +954,11 @@ export class TraceRenderer {
 
             this.canvasContext.fillStyle = span.color;
             this.renderSpanBackground(span);
+
+            if (this.highlightSelfTime && span.children.length > 0 && span.pixelWidth >= minChildTimeShadingPixelWidth) {
+                this.canvasContext.fillStyle = this.spanChildTimeOverlayColor;
+                this.renderSpanChildTime(span);
+            }
 
             if (span.statusCode === StatusCode.Error) {
                 this.canvasContext.fillStyle = this.spanErrorOverlayColor;
@@ -1160,6 +1179,57 @@ export class TraceRenderer {
         );
     }
 
+    /**
+     * Shades the stretches a span's children cover, which leaves its self time standing out.
+     * Stretches less than a pixel apart are drawn as one, 
+     * so a span costs no more draws than it is pixels wide.
+     */
+    private renderSpanChildTime(span: SpanItem) {
+        const coverage = getChildCoverage(span);
+
+        if (coverage.length === 0) {
+            return;
+        }
+
+        const backgroundLeft = this.getSpanLeft(span);
+        const backgroundRight = backgroundLeft + span.pixelWidth - (this.spanBorderWidth * 2) + 2;
+        const top = this.getSpanTop(span);
+        const height = this.spanHeightInner + 2;
+
+        const spanLeft = this.left + span.absolutePixelPositionX;
+        const startMs = span.adjustedStartTimeMs;
+        const pixelsPerMs = span.pixelWidth / (span.adjustedEndTimeMs - startMs);
+
+        const fill = (left: number, right: number) => {
+            left = Math.max(left, backgroundLeft, 0);
+            right = Math.min(right, backgroundRight, this.canvasElement.width);
+
+            if (right > left) {
+                this.canvasContext.fillRect(left, top, right - left, height);
+            }
+        };
+
+        let left = spanLeft + ((coverage[0]! - startMs) * pixelsPerMs);
+        let right = spanLeft + ((coverage[1]! - startMs) * pixelsPerMs);
+
+        for (let index = 2; index < coverage.length && left < this.canvasElement.width; index += 2) {
+            const nextLeft = spanLeft + ((coverage[index]! - startMs) * pixelsPerMs);
+            const nextRight = spanLeft + ((coverage[index + 1]! - startMs) * pixelsPerMs);
+
+            if (nextLeft - right < 1) {
+                right = nextRight;
+                continue;
+            }
+
+            fill(left, right);
+
+            left = nextLeft;
+            right = nextRight;
+        }
+
+        fill(left, right);
+    }
+
     private getSpanTop(span: SpanItem): number {
         return this.top + span.absolutePixelPositionY + this.spanBorderWidth - 1;
     }
@@ -1220,6 +1290,7 @@ export class TraceRenderer {
             span.children.length = 0;
             span.earlierSibling = undefined;
             span.selfTimeText = undefined;
+            span.childCoverageMs = undefined;
         }
 
         let startMs = Number.MAX_VALUE;

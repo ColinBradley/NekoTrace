@@ -4,6 +4,7 @@ export class TraceOptionsComponent {
 
     private readonly groupSpansComponent: CheckBoxComponent;
     private readonly adjustClockSkewComponent: CheckBoxComponent;
+    private readonly highlightSelfTimeComponent: CheckBoxComponent;
 
     public constructor(root: HTMLElement) {
         this.groupSpansComponent = createCheckbox(
@@ -16,9 +17,15 @@ export class TraceOptionsComponent {
             checked => writeUrlParameter(queryOptionNames.adjustClockSkew, checked ? undefined : "false")
         );
 
+        this.highlightSelfTimeComponent = createCheckbox(
+            "Highlight Self Time",
+            checked => writeUrlParameter(queryOptionNames.highlightSelfTime, checked ? undefined : "false")
+        );
+
         root.append(
             this.groupSpansComponent.root,
             this.adjustClockSkewComponent.root,
+            this.highlightSelfTimeComponent.root,
             createHint()
         );
     }
@@ -26,6 +33,7 @@ export class TraceOptionsComponent {
     public setOptions(options: TraceViewOptions) {
         this.groupSpansComponent.input.checked = options.groupSpans;
         this.adjustClockSkewComponent.input.checked = options.adjustClockSkew;
+        this.highlightSelfTimeComponent.input.checked = options.highlightSelfTime;
     }
 }
 

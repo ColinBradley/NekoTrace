@@ -36,7 +36,9 @@ neko-trace-view {
     --neko-trace-font-family: monospace;
     --neko-trace-font-size: 14px;
     --neko-trace-span-error-overlay-color: rgba(255, 0, 0, .7);
-    --neko-trace-span-parent-overlay-color: rgba(0, 0, 0, .3);
+    --neko-trace-span-parent-overlay-color: rgba(255, 255, 255, .2);
+    /* The canvas background at part opacity, so it wants changing along with that. */
+    --neko-trace-span-child-time-overlay-color: rgba(24, 24, 24, .8);
     --neko-trace-span-active-border-color: #dd8451;
     --neko-trace-span-hot-border-color: #FF8644;
     --neko-trace-span-transition-border-color: #CCC9;

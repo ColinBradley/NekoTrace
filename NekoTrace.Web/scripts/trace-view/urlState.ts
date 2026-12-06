@@ -1,6 +1,7 @@
 export interface TraceViewOptions {
     readonly groupSpans: boolean;
     readonly adjustClockSkew: boolean;
+    readonly highlightSelfTime: boolean;
     readonly expandSpanValues: boolean;
     readonly selectedSpanId?: string;
     readonly hiddenSpanNames: Set<string>;
@@ -11,6 +12,7 @@ export interface TraceViewOptions {
 export const queryOptionNames = {
     groupSpans: "groupSpans",
     adjustClockSkew: "adjustClockSkew",
+    highlightSelfTime: "highlightSelfTime",
     expandSpanValues: "expandSpanValues",
     selectedSpanId: "selectedSpanId",
     hiddenSpanNames: "hiddenSpanNames",
@@ -24,6 +26,7 @@ export function readOptionsFromUrl(): TraceViewOptions {
     return {
         groupSpans: searchParams.get(queryOptionNames.groupSpans)?.toLowerCase() !== "false",
         adjustClockSkew: searchParams.get(queryOptionNames.adjustClockSkew)?.toLowerCase() !== "false",
+        highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() !== "false",
         expandSpanValues: searchParams.get(queryOptionNames.expandSpanValues)?.toLowerCase() !== "false",
         selectedSpanId: searchParams.get(queryOptionNames.selectedSpanId) ?? undefined,
         hiddenSpanNames: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanNames))),

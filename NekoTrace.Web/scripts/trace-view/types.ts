@@ -44,6 +44,9 @@ export interface SpanItem extends SpanData {
     /** Filled in on first use by getSelfTimeText, and cleared whenever span times or children change. */
     selfTimeText?: string;
 
+    /** Filled in on first use by getChildCoverage, and cleared along with selfTimeText. */
+    childCoverageMs?: readonly number[];
+
     absolutePixelPositionX: number;
     absolutePixelPositionY: number;
     pixelWidth: number;
