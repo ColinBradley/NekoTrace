@@ -41,6 +41,9 @@ export interface SpanItem extends SpanData {
     adjustedStartTimeMs: number;
     adjustedEndTimeMs: number;
 
+    /** Filled in on first use by getSelfTimeText, and cleared whenever span times or children change. */
+    selfTimeText?: string;
+
     absolutePixelPositionX: number;
     absolutePixelPositionY: number;
     pixelWidth: number;

@@ -28,6 +28,26 @@ export function formatDuration(durationMs: number): string {
     return formatNumber(durationMs, 1) + "ms";
 }
 
+let percentageFormatter: Intl.NumberFormat | undefined;
+
+/**
+ * A ratio as a percentage to one decimal place, which the locale decides the spacing and sign placement
+ * of. A share that would round to none or to all of it reads as just short of that instead.
+ */
+export function formatPercentage(ratio: number): string {
+    percentageFormatter ??= new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
+
+    if (ratio > 0 && ratio < 0.0005) {
+        return "<" + percentageFormatter.format(0.001);
+    }
+
+    if (ratio < 1 && ratio >= 0.9995) {
+        return ">" + percentageFormatter.format(0.999);
+    }
+
+    return percentageFormatter.format(ratio);
+}
+
 let dateTimeFormatter: Intl.DateTimeFormat | undefined;
 
 /** A wall clock time in the viewer's zone, kept to milliseconds because span events land that close together. */

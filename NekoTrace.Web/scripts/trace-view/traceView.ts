@@ -1,4 +1,5 @@
 import { formatDuration } from "./localValueFormatting.ts";
+import { getSelfTimeText } from "./selfTime.ts";
 import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
 import type { TraceViewOptions } from "./urlState.ts";
 
@@ -1077,7 +1078,7 @@ export class TraceRenderer {
             );
 
             if (this.hotSpan !== undefined) {
-                this.renderTooltip([this.hotSpan.name, this.hotSpan.durationText], this.pointerX, this.pointerY);
+                this.renderTooltip(getSpanTooltipLines(this.hotSpan), this.pointerX, this.pointerY);
             }
         }
 
@@ -1218,6 +1219,7 @@ export class TraceRenderer {
         for (const span of this.spans) {
             span.children.length = 0;
             span.earlierSibling = undefined;
+            span.selfTimeText = undefined;
         }
 
         let startMs = Number.MAX_VALUE;
@@ -1321,6 +1323,17 @@ function formatTimeOffset(timeMs: number, timeWindowMs: number): string {
                 : timeWindowMs <= 1000
                     ? +timeMs.toFixed(3) + "ms"
                     : +(timeMs / 1000).toFixed(3) + "s";
+}
+
+/** A span without children leaves out its self time, which could only repeat the total. */
+function getSpanTooltipLines(span: SpanItem): string[] {
+    const lines = [span.name, `Total: ${span.durationText}`];
+
+    if (span.children.length > 0) {
+        lines.push(`Self: ${getSelfTimeText(span)}`);
+    }
+
+    return lines;
 }
 
 function* getSpansDepthFirst(span: SpanItem): Generator<SpanItem, void, unknown> {

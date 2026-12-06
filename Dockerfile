@@ -9,11 +9,6 @@ WORKDIR /app
 FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute-amd64 AS build
 ARG BUILD_CONFIGURATION=Release
 
-RUN apt-get update && \
-    apt-get install -y curl && \
-    curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
-    apt-get install -y nodejs
-
 WORKDIR /src
 COPY ["NekoTrace.Web/NekoTrace.Web.csproj", "NekoTrace.Web/"]
 # Directory.Build.props carries <Version> and the analyzer enforcement, and MSBuild only finds it if it is in the build context.

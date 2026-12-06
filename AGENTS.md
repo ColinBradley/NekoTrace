@@ -1,6 +1,6 @@
 ## Commands
 
-Requires the .NET 11 SDK. Node.js is needed on non-Windows to run the TypeScript compiler that MSBuild invokes.
+Requires the .NET 11 SDK.
 
 ```powershell
 dotnet build NekoTrace.slnx
@@ -27,6 +27,8 @@ Verification is `dotnet build` (warnings are meaningful, see below) plus `dotnet
 `TestTraces/` is gitignored, so it is often absent — but when sample traces exist locally, that is where they are: downloaded `.json.gz` trace files, useful for exercising the upload path (`POST /api/trace-files`) against real data rather than synthesised spans. Files saved by older builds can carry base64 ids instead of hex, which makes them worth keeping around.
 
 TypeScript under `NekoTrace.Web/scripts/` is compiled as part of `dotnet build` into `NekoTrace.Web/wwwroot/js/`; never edit the generated JS there. There is no npm and no bundler — `Microsoft.TypeScript.MSBuild` runs `tsc` over `NekoTrace.Web/tsconfig.json`.
+
+A TypeScript change never needs the app restarted. In Development, `MapStaticAssets` serves `wwwroot/` from disk with `Cache-Control: no-cache`, so recompile and reload the page. `dotnet build` works with the app running as long as no C# or Razor changed. Quicker still is the `tsc` binary the package carries in the NuGet cache, under `microsoft.typescript.msbuild/<version>/tools/runtimes/<rid>/`, run with `-p NekoTrace.Web/tsconfig.json`.
 
 ## Architecture
 

@@ -1,5 +1,6 @@
 import { createCopyableValueElement } from "./copyValueComponent.ts";
 import { formatAttributeValue, formatDuration, formatTime } from "./localValueFormatting.ts";
+import { getSelfTimeText } from "./selfTime.ts";
 import { getSpanKindName, type AttributeValue, type SpanItem } from "./types.ts";
 import { buildUrlWithAddedFilterValue, buildUrlWithParameter, queryOptionNames } from "./urlState.ts";
 
@@ -138,6 +139,7 @@ export class SpanDetailsComponent {
             ...createRow("Name", "name", span.name, nameHref === undefined ? undefined : createLink(span.name, nameHref)),
             ...createRow("Start", "duration", formatDuration(span.adjustedStartTimeMs - this.traceStartMs)),
             ...createRow("Duration", "duration", span.durationText),
+            ...(span.children.length > 0 ? createRow("Self time", "duration", getSelfTimeText(span)) : []),
             ...createRow("Performance", "performance", this.getPerformanceText(span)),
             ...createRow("Kind", "kind", getSpanKindName(span.kind)),
             ...createRow("Parent", "parent", span.parent?.name ?? "")
