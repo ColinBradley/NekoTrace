@@ -3,29 +3,36 @@ import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
 import type { TraceViewOptions } from "./urlState.ts";
 
-// It's a bit slow to fetch window.devicePixelRatio, so cache it
+// Reading window.devicePixelRatio is slow, so the ratio is cached here.
+// devicePixelRatio_changed refreshes the cache when the ratio changes.
 let devicePixelRatioCache = window.devicePixelRatio;
 
 const DEFAULT_FONT_SIZE = 14;
 const DEFAULT_FONT_FAMILY = "monospace";
 
-// Most specific first: one service can be running as several instances, each with its own clock.
-// These are the OpenTelemetry names for it, but what identifies a clock is up to whoever is exporting.
+// The attributes that identify a span's clock, most specific first.
+// One service can run as several instances, and each instance has its own clock.
+// These are the OpenTelemetry names, but what identifies a clock is up to the exporter.
 const DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES = ["service.instance.id", "service.name"];
 
+// The narrowest shift+drag that zooms.
 // A shift+click that barely moved would otherwise zoom to a sliver.
 const MIN_ZOOM_SELECTION_CSS_PIXELS = 4;
 
-// Narrower than this the shading can't be made out, and most spans of a big trace are, zoomed out.
+// The narrowest span whose self time is shaded, because narrower shading can't be made out.
+// Zoomed out, most spans of a big trace are narrower than this,
+// so the limit also skips most of the shading work.
 const MIN_CHILD_TIME_SHADING_CSS_PIXELS = 3;
 
-// Span times are epoch milliseconds in a double, which resolves to a fraction of a microsecond. Zoomed
-// in further than this, what moves on screen is rounding rather than timing.
+// The narrowest time window that the view can zoom to.
+// Span times are epoch milliseconds in a double, so they resolve to a fraction of a microsecond.
+// Zoomed in further, what moves on screen is rounding rather than timing.
 const MIN_VISIBLE_WINDOW_MS = 0.001;
 
 const VIEW_ANIMATION_DURATION_MS = 200;
 
-// Wheel ticks come in runs and each one restarts the animation, so a full length one trails the wheel.
+// Shorter than other view animations, because wheel ticks come in runs.
+// Each tick restarts the animation, so a full-length animation would trail behind the wheel.
 const WHEEL_ANIMATION_DURATION_MS = VIEW_ANIMATION_DURATION_MS / 2;
 
 export class TraceRenderer {
@@ -35,15 +42,23 @@ export class TraceRenderer {
     private readonly resizeObserver: ResizeObserver;
 
     /**
-     * The canvas box in whole device pixels, from the last resize callback that reported one. Undefined
-     * before the first callback, and on browsers that don't measure a device pixel content box.
+     * The canvas box in whole device pixels, as the last resize callback measured it.
+     * Undefined when no resize callback has measured the current box.
+     * On a browser that can't measure the device pixel content box, these are always undefined.
+     * resizeCanvas rounds the CSS size instead while they are undefined.
      */
     private observedDevicePixelWidth?: number;
     private observedDevicePixelHeight?: number;
 
     private characterPixelWidth = 1;
 
-    /* Pixel sizes derived from the font size and the device pixel ratio. updateMetrics redoes the lot. */
+    /** The canvas font, set during construction to allow style overrides. */
+    private font = "";
+
+    /*
+     * Pixel sizes derived from the font size and the device pixel ratio.
+     * updateMetrics recalculates all of them.
+     */
     private fontSize = DEFAULT_FONT_SIZE;
     private spanInnerPadding = 0;
     private spanHeightInner = 0;
@@ -71,8 +86,9 @@ export class TraceRenderer {
     private pointerY = 0;
 
     /**
-     * Where the pointer was when the drag last moved the view. Kept apart from pointerX/pointerY, which
-     * are reset when the pointer leaves - reading them here would turn the next move into a jump.
+     * Where the pointer was when a pan last moved the view.
+     * pointerX and pointerY are reset when the pointer leaves the canvas,
+     * so panning from them would make the next move jump.
      */
     private panPointerX = 0;
     private panPointerY = 0;
@@ -102,7 +118,10 @@ export class TraceRenderer {
     private highlightSelfTime = true;
     private clockGroupAttributeNames = DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES;
 
-    /** The shift applied to each clock, keyed by SpanItem.clockGroup. Undefined until it is solved for. */
+    /**
+     * The offset to add to the times of each clock's spans, keyed by SpanItem.clockGroup.
+     * Undefined until the offsets are solved.
+     */
     private clockOffsetsByGroup?: Map<string, number>;
 
     public constructor(canvasElement: HTMLCanvasElement) {
@@ -123,7 +142,8 @@ export class TraceRenderer {
         try {
             this.resizeObserver.observe(canvasElement, { box: "device-pixel-content-box" });
         } catch {
-            // Observing a box it doesn't implement throws, and leaves the element unobserved.
+            // A browser that can't observe the device pixel content box throws here.
+            // The canvas is then left unobserved, so observe the CSS content box instead.
             this.resizeObserver.observe(canvasElement);
         }
 
@@ -167,7 +187,10 @@ export class TraceRenderer {
         "#963F3F"
     ];
 
-    /** A canvas takes no CSS, so the colours and the font are read off it as custom properties. */
+    /**
+     * Reads the colours and the font from CSS custom properties on the canvas.
+     * A canvas takes no CSS, so the properties are read here and applied while drawing.
+     */
     public reloadStyle() {
         const computed = getComputedStyle(this.canvasElement);
 
@@ -176,19 +199,32 @@ export class TraceRenderer {
             return value.length > 0 ? value : fallback;
         };
 
-        this.spanErrorOverlayColor = read("--neko-trace-span-error-overlay-color", this.spanErrorOverlayColor);
-        this.spanParentOverlayColor = read("--neko-trace-span-parent-overlay-color", this.spanParentOverlayColor);
-        this.spanChildTimeOverlayColor = read("--neko-trace-span-child-time-overlay-color", this.spanChildTimeOverlayColor);
-        this.spanActiveBorderColor = read("--neko-trace-span-active-border-color", this.spanActiveBorderColor);
-        this.spanHotBorderColor = read("--neko-trace-span-hot-border-color", this.spanHotBorderColor);
-        this.spanTransitionBorderColor = read("--neko-trace-span-transition-border-color", this.spanTransitionBorderColor);
-        this.spanTextColor = read("--neko-trace-span-text-color", this.spanTextColor);
-        this.timeOffsetTextColor = read("--neko-trace-time-offset-text-color", this.timeOffsetTextColor);
-        this.timeLineColor = read("--neko-trace-time-line-color", this.timeLineColor);
-        this.hoverTextBackgroundColor = read("--neko-trace-hover-text-background-color", this.hoverTextBackgroundColor);
-        this.hoverTextColor = read("--neko-trace-hover-text-color", this.hoverTextColor);
-        this.zoomSelectionShadeColor = read("--neko-trace-zoom-selection-shade-color", this.zoomSelectionShadeColor);
-        this.zoomSelectionBorderColor = read("--neko-trace-zoom-selection-border-color", this.zoomSelectionBorderColor);
+        this.spanErrorOverlayColor =
+            read("--neko-trace-span-error-overlay-color", this.spanErrorOverlayColor);
+        this.spanParentOverlayColor =
+            read("--neko-trace-span-parent-overlay-color", this.spanParentOverlayColor);
+        this.spanChildTimeOverlayColor =
+            read("--neko-trace-span-child-time-overlay-color", this.spanChildTimeOverlayColor);
+        this.spanActiveBorderColor =
+            read("--neko-trace-span-active-border-color", this.spanActiveBorderColor);
+        this.spanHotBorderColor =
+            read("--neko-trace-span-hot-border-color", this.spanHotBorderColor);
+        this.spanTransitionBorderColor =
+            read("--neko-trace-span-transition-border-color", this.spanTransitionBorderColor);
+        this.spanTextColor =
+            read("--neko-trace-span-text-color", this.spanTextColor);
+        this.timeOffsetTextColor =
+            read("--neko-trace-time-offset-text-color", this.timeOffsetTextColor);
+        this.timeLineColor =
+            read("--neko-trace-time-line-color", this.timeLineColor);
+        this.hoverTextBackgroundColor =
+            read("--neko-trace-hover-text-background-color", this.hoverTextBackgroundColor);
+        this.hoverTextColor =
+            read("--neko-trace-hover-text-color", this.hoverTextColor);
+        this.zoomSelectionShadeColor =
+            read("--neko-trace-zoom-selection-shade-color", this.zoomSelectionShadeColor);
+        this.zoomSelectionBorderColor =
+            read("--neko-trace-zoom-selection-border-color", this.zoomSelectionBorderColor);
 
         const palette = splitList(read("--neko-trace-span-colors", ""));
 
@@ -199,14 +235,16 @@ export class TraceRenderer {
         this.fontFamily = read("--neko-trace-font-family", DEFAULT_FONT_FAMILY);
 
         const fontSize = Number.parseFloat(read("--neko-trace-font-size", ""));
-        this.baseFontSize = Number.isFinite(fontSize) && fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE;
+        this.baseFontSize = Number.isFinite(fontSize) && fontSize > 0
+            ? fontSize
+            : DEFAULT_FONT_SIZE;
 
         this.restyle();
     }
 
     /**
-     * Re-derives everything downstream of the font size and the palette. Row heights come off the font
-     * size, so this is a relayout and not only a repaint.
+     * Recalculates everything that depends on the font size and the palette.
+     * Row heights depend on the font size, so the spans are arranged again, not only redrawn.
      */
     private restyle() {
         this.updateMetrics();
@@ -216,7 +254,7 @@ export class TraceRenderer {
         this.render();
     }
 
-    /** Re-derives every pixel size, and the character width the text fitting is measured in. */
+    /** Recalculates every pixel size, and the character width that fitString measures text in. */
     private updateMetrics() {
         this.fontSize = Math.round(this.baseFontSize * devicePixelRatioCache);
         this.spanInnerPadding = Math.round(this.fontSize * 0.3);
@@ -226,17 +264,23 @@ export class TraceRenderer {
         this.spanRowOffset = this.spanHeightTotal;
         this.timeLineHeight = this.fontSize + this.spanInnerPadding;
 
-        this.canvasContext.font = `${this.fontSize}px ${this.fontFamily}`;
+        this.font = `${this.fontSize}px ${this.fontFamily}`;
+        this.canvasContext.font = this.font;
         this.characterPixelWidth = this.canvasContext.measureText("L").width || 1;
     }
 
     /**
-     * Sizes the backing store to the box CSS gave the canvas. Never writes the CSS size, or it loops.
+     * Sizes the canvas backing store to the box that CSS gave the canvas.
+     * Returns true if the size changed.
+     * This never sets the CSS size, because that would trigger a resize callback,
+     * and the callback calls this again.
      *
-     * A backing store that isn't exactly the device pixels the box covers gets scaled to fit, and the whole
-     * view goes soft. Only the device pixel content box measures that; clientWidth is CSS pixels already
-     * rounded, and a grid track of `1fr` lands on a fraction most of the time. The rounding below is the
-     * fallback for browsers that don't report one, and for the calls made outside a resize callback.
+     * The backing store has to cover exactly the device pixels of the box.
+     * Otherwise the browser scales it to fit, and the whole view goes soft.
+     * Only the device pixel content box measures that size exactly.
+     * clientWidth is in CSS pixels and already rounded,
+     * and a grid track of `1fr` lands on a fraction of a pixel most of the time.
+     * Rounding the CSS size is the fallback for when no resize callback has measured the box.
      */
     private resizeCanvas() {
         const width = Math.max(1, this.observedDevicePixelWidth
@@ -254,7 +298,7 @@ export class TraceRenderer {
         return true;
     }
 
-    /** Where the spans start on the timeline, in the same milliseconds the spans carry. */
+    /** When the earliest span starts, in epoch milliseconds like the span times. */
     public get traceStartMs(): number {
         return this.startMs;
     }
@@ -271,8 +315,8 @@ export class TraceRenderer {
     }
 
     public setSpans(spans: SpanData[]) {
-        // A page created hidden gets no frames and so no resize callback; this is the other point at
-        // which the canvas is known to be laid out.
+        // A page created hidden gets no frames, so it gets no resize callback either.
+        // Receiving spans is the other point at which the canvas is known to be laid out.
         this.resizeCanvas();
 
         this.spans = spans.map((s, index) => (
@@ -314,12 +358,20 @@ export class TraceRenderer {
         this.render();
     }
 
-    /** Raised on hover as well as on click - it drives what the detail panel is showing. */
+    /**
+     * Sets the callback for changes to the active span.
+     * The active span is the span that the detail panel shows.
+     * It changes on hover as well as on click.
+     */
     public setActiveSpanChangedCallback(callback: (span?: SpanItem) => void) {
         this.activeSpanChangedCallback = callback;
     }
 
-    /** Raised only when a span is actually picked, which is the one worth putting in the URL. */
+    /**
+     * Sets the callback for when the user selects a span or clears the selection.
+     * Hovering doesn't change the selection,
+     * so the selected span is the one worth putting in the URL.
+     */
     public setSelectedSpanChangedCallback(callback: (span?: SpanItem) => void) {
         this.selectedSpanChangedCallback = callback;
     }
@@ -329,8 +381,8 @@ export class TraceRenderer {
         this.pointerY = e.offsetY * devicePixelRatioCache;
 
         if (this.zoomSelection !== undefined) {
-            // The pointerup or the Shift keyup can go to another window entirely, and this is the next
-            // chance to notice either is gone.
+            // The pointerup or the Shift keyup can go to another window entirely.
+            // A pointer move is then the first chance to notice the release.
             if (!e.shiftKey || (e.buttons & 1) === 0) {
                 this.cancelZoomSelection();
                 return;
@@ -344,8 +396,9 @@ export class TraceRenderer {
         }
 
         if (this.isPanning) {
-            // Measured off the pointer rather than taken from movementX, so the view keeps pace with the
-            // cursor: these are device pixels, which is what left and top are in, and movementX is not.
+            // Pans by how far the pointer has moved rather than by movementX,
+            // so the view keeps pace with the cursor.
+            // Pointer positions are in device pixels, like left and top. movementX is not.
             this.panBy(this.pointerX - this.panPointerX, this.pointerY - this.panPointerY);
 
             this.panPointerX = this.pointerX;
@@ -363,7 +416,7 @@ export class TraceRenderer {
         }
 
         if (e.shiftKey && e.button === 0) {
-            // The band is drawn against the view as it stands, which has to hold still under it.
+            // The selection band is drawn against the current view, so the view has to stop moving.
             this.stopViewAnimation();
             this.beginZoomSelection(e);
             return;
@@ -390,7 +443,10 @@ export class TraceRenderer {
             const selection = this.endZoomSelection()!;
 
             if (e.type === "pointerup") {
-                this.zoomToPixelRange(selection.startX, this.clampToCanvasX(e.offsetX * devicePixelRatioCache));
+                this.zoomToPixelRange(
+                    selection.startX,
+                    this.clampToCanvasX(e.offsetX * devicePixelRatioCache)
+                );
             }
 
             this.setHotSpan();
@@ -405,7 +461,11 @@ export class TraceRenderer {
         }
     };
 
-    /** pointerup has already ended the drag by the time this fires, so one still running lost its capture some other way. */
+    /**
+     * Cancels a zoom selection that has lost its pointer capture.
+     * A pointerup ends the selection before the capture is released,
+     * so a selection still in progress here lost its capture some other way.
+     */
     private readonly canvasElement_lostpointercapture = (e: PointerEvent) => {
         if (e.pointerId === this.zoomSelection?.pointerId) {
             this.cancelZoomSelection();
@@ -446,12 +506,13 @@ export class TraceRenderer {
             pointerY: e.offsetY * devicePixelRatioCache,
         };
 
-        // Following the spans the drag sweeps across would churn the detail panel for nothing.
+        // No span is hot during a selection.
+        // Otherwise the detail panel would change for every span that the drag crosses.
         this.hotSpan = undefined;
         this.hotSpansParents.clear();
         this.reportActiveSpan();
 
-        // Listened for on the window because the canvas never takes focus.
+        // Keys are listened for on the window, because the canvas never takes focus.
         window.addEventListener("keydown", this.window_keydown);
         window.addEventListener("keyup", this.window_keyup);
 
@@ -471,7 +532,8 @@ export class TraceRenderer {
         window.removeEventListener("keyup", this.window_keyup);
         this.canvasElement.classList.remove("zoom-selecting");
 
-        // After a pointercancel the pointer can be gone, and releasing one that is throws.
+        // Releasing capture throws if the pointer no longer exists.
+        // After a pointercancel, the pointer can be gone.
         if (this.canvasElement.hasPointerCapture(selection.pointerId)) {
             this.canvasElement.releasePointerCapture(selection.pointerId);
         }
@@ -479,7 +541,10 @@ export class TraceRenderer {
         return selection;
     }
 
-    /** Fits a range of canvas x to the canvas width, holding its centre still when the zoom limit cuts it short. */
+    /**
+     * Zooms so that a range of canvas x fills the canvas width.
+     * When the zoom limit stops short of that, the view still centres on the range.
+     */
     private zoomToPixelRange(fromX: number, toX: number) {
         const selectionWidth = Math.abs(toX - fromX);
 
@@ -488,7 +553,8 @@ export class TraceRenderer {
         }
 
         const canvasWidth = this.canvasElement.width;
-        const centreContentPosition = (((fromX + toX) / 2) - this.left) / (canvasWidth * this.zoomRatio);
+        const centreContentPosition =
+            (((fromX + toX) / 2) - this.left) / (canvasWidth * this.zoomRatio);
         const zoomRatio = this.clampZoomRatio(this.zoomRatio * (canvasWidth / selectionWidth));
 
         this.animateViewTo({
@@ -515,7 +581,10 @@ export class TraceRenderer {
         };
     }
 
-    /** Leaves the view wherever the animation had got to, for whatever interrupted it to carry on from. */
+    /**
+     * Stops the view animation, leaving the view wherever the animation had got to.
+     * Whatever interrupted the animation carries on from there.
+     */
     private stopViewAnimation() {
         if (this.viewAnimation === undefined) {
             return;
@@ -532,12 +601,21 @@ export class TraceRenderer {
             return;
         }
 
-        // A frame's timestamp is when the frame began, which can be a little before the animation did.
-        const progress = Math.min(1, Math.max(0, (timeMs - animation.startTimeMs) / animation.durationMs));
+        // A frame's timestamp is when the frame began.
+        // That can be a little before the animation started, so progress is clamped at zero.
+        const progress =
+            Math.min(1, Math.max(0, (timeMs - animation.startTimeMs) / animation.durationMs));
 
         if (progress < 1) {
             animation.frameId = requestAnimationFrame(this.viewAnimation_frame);
-            this.applyView(interpolateView(animation.from, animation.to, this.canvasElement.width, easeOutCubic(progress)));
+            this.applyView(
+                interpolateView(
+                    animation.from,
+                    animation.to,
+                    this.canvasElement.width,
+                    easeOutCubic(progress)
+                )
+            );
         } else {
             this.viewAnimation = undefined;
             this.applyView(animation.to);
@@ -551,13 +629,17 @@ export class TraceRenderer {
 
         this.updateSpanLocations();
 
-        // The spans move under a pointer that doesn't.
+        // The spans have moved under the pointer, so a different span may be under it now.
         this.setHotSpan();
 
         this.render();
     }
 
-    /** Never short of fitting the whole trace, so a trace shorter than the limit can still be reset. */
+    /**
+     * The furthest that the view may zoom in.
+     * A zoom ratio of 1 fits the whole trace, and the limit is never below 1,
+     * so even a trace shorter than MIN_VISIBLE_WINDOW_MS can be shown whole.
+     */
     private get maxZoomRatio(): number {
         return Math.max(1, this.durationMs / MIN_VISIBLE_WINDOW_MS);
     }
@@ -571,7 +653,7 @@ export class TraceRenderer {
     }
 
     private readonly canvasElement_dblclick = () => {
-        // Reset
+        // Reset the view to the whole trace.
         this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
 
         this.setSelectedSpan(undefined);
@@ -595,37 +677,42 @@ export class TraceRenderer {
     private readonly canvasElement_wheel = (e: WheelEvent) => {
         e.preventDefault();
 
-        // Be a bit less speedy on trackpads (or mice with high resolution scrolling)
+        // Trackpads and high-resolution mouse wheels report pixel deltas.
+        // Those pan and zoom more gently than the line deltas from an ordinary wheel.
         const isTrackpad = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
         const scrollFactor = isTrackpad ? 0.2 : 1;
 
         const isHorizontalScroll = Math.abs(e.deltaX) > Math.abs(e.deltaY);
 
         if (e.altKey) {
-            // Pan via vertical scrolling with shift+alt
+            // Alt pans in both directions.
+            // Shift and Alt together swap the directions, so a vertical wheel pans sideways.
             const deltaX = e.shiftKey ? e.deltaY : e.deltaX;
             const deltaY = e.shiftKey ? e.deltaX : e.deltaY;
 
             this.panBy(-Math.round(deltaX * scrollFactor), -Math.round(deltaY * scrollFactor));
         } else if (isHorizontalScroll) {
-            // Pan via horizontal scrolling
+            // Horizontal scrolling pans.
             this.panBy(-Math.round(e.deltaX * scrollFactor), 0);
         } else {
-            // Zoom
+            // Vertical scrolling zooms about the pointer.
             const zoomIntensity = isTrackpad ? 0.05 : 0.3;
             const scale = e.deltaY > 0 ? (1 - zoomIntensity) : (1 + zoomIntensity);
 
-            // A tick landing mid-animation builds on where the view was heading, or a fast spin would get
-            // a single tick's worth of zoom from wherever the view had reached.
-            const zoomRatio = this.clampZoomRatio((this.viewAnimation?.to.zoomRatio ?? this.zoomRatio) * scale);
+            // A tick during an animation zooms on from where the animation is heading.
+            // Otherwise a fast spin would only ever zoom one tick past where the view had reached.
+            const zoomRatio =
+                this.clampZoomRatio((this.viewAnimation?.to.zoomRatio ?? this.zoomRatio) * scale);
 
-            // Anchored on what is under the pointer now rather than at the animation's end, since that is
-            // what the reader is looking at.
-            const scrolledContentPosition = (this.pointerX - this.left) / (this.canvasElement.width * this.zoomRatio);
+            // The zoom is anchored on what is under the pointer now, not at the animation's end,
+            // because that is what the reader is looking at.
+            const scrolledContentPosition =
+                (this.pointerX - this.left) / (this.canvasElement.width * this.zoomRatio);
 
             const target = {
                 zoomRatio,
-                left: this.pointerX - (scrolledContentPosition * (this.canvasElement.width * zoomRatio)),
+                left: this.pointerX
+                    - (scrolledContentPosition * (this.canvasElement.width * zoomRatio)),
                 top: this.viewAnimation?.to.top ?? this.top,
             };
 
@@ -637,7 +724,11 @@ export class TraceRenderer {
         this.render();
     };
 
-    /** Moves the animation's whole path along with the view, so a zoom in flight carries on rather than snapping back. */
+    /**
+     * Moves the view by a distance in device pixels.
+     * A running animation's start and end views move by the same distance,
+     * so a zoom in progress carries on instead of snapping back.
+     */
     private panBy(deltaX: number, deltaY: number) {
         this.left += deltaX;
         this.top += deltaY;
@@ -648,7 +739,11 @@ export class TraceRenderer {
             return;
         }
 
-        const shift = (view: ViewState): ViewState => ({ ...view, left: view.left + deltaX, top: view.top + deltaY });
+        const shift = (view: ViewState): ViewState => ({
+            ...view,
+            left: view.left + deltaX,
+            top: view.top + deltaY,
+        });
 
         animation.from = shift(animation.from);
         animation.to = shift(animation.to);
@@ -657,8 +752,9 @@ export class TraceRenderer {
     private readonly canvasElement_resized = (entries: ResizeObserverEntry[]) => {
         const devicePixelBox = entries[entries.length - 1]?.devicePixelContentBoxSize?.[0];
 
-        // Zero is a box that isn't being painted rather than a measurement of one, and taking it at its
-        // word collapses the canvas to a pixel. Fall back to the CSS size until it is painted again.
+        // A size of zero means that the canvas isn't being painted, not that it has no size.
+        // Using zero would shrink the canvas to a single pixel,
+        // so the CSS size is used until the canvas is painted again.
         this.observedDevicePixelWidth = devicePixelBox?.inlineSize || undefined;
         this.observedDevicePixelHeight = devicePixelBox?.blockSize || undefined;
 
@@ -681,17 +777,23 @@ export class TraceRenderer {
     };
 
     /**
-     * There is no devicePixelRatio event. A media query pinned to the current value stops matching when it
-     * changes, and reports only once, so it is replaced each time.
+     * Watches for the device pixel ratio to change, because the browser has no event for that.
+     * A media query for the current ratio stops matching when the ratio changes.
+     * The query reports only once, so each change sets up a new one.
      */
     private watchDevicePixelRatio() {
         this.devicePixelRatioQuery = matchMedia(`(resolution: ${devicePixelRatioCache}dppx)`);
-        this.devicePixelRatioQuery.addEventListener("change", this.devicePixelRatio_changed, { once: true });
+        this.devicePixelRatioQuery.addEventListener(
+            "change",
+            this.devicePixelRatio_changed,
+            { once: true }
+        );
     }
 
     /**
-     * The view holds no option of its own - the host owns them and pushes them in, which is what lets the
-     * same renderer sit behind a query string, a settings panel, or nothing at all.
+     * Applies options that the host owns and pushes in.
+     * The renderer keeps no options of its own,
+     * so the same renderer can sit behind a query string, a settings panel or nothing at all.
      */
     public setOptions(options: TraceViewOptions) {
         const isTimingChanged = options.adjustClockSkew !== this.adjustClockSkew;
@@ -727,7 +829,11 @@ export class TraceRenderer {
         this.render();
     }
 
-    /** A selection can arrive before the spans it names, so the id is kept and reapplied once they land. */
+    /**
+     * Selects the span with the given id, or clears the selection when there is no id.
+     * The id comes from the host, so this doesn't call the selected span callback.
+     * The id can arrive before the spans do, so it is kept and applied again when they arrive.
+     */
     private applySelectedSpanId(spanId?: string) {
         this.pendingSelectedSpanId = spanId;
 
@@ -767,7 +873,10 @@ export class TraceRenderer {
         }
     }
 
-    /** What the detail panel shows: whatever is under the pointer, or the pick when nothing is. */
+    /**
+     * Reports the active span to the callback when it has changed.
+     * The active span is the hot span, or the selected span when no span is hot.
+     */
     private reportActiveSpan() {
         const activeSpan = this.hotSpan ?? this.selectedSpan;
 
@@ -780,7 +889,7 @@ export class TraceRenderer {
     }
 
     private setHotSpan() {
-        // The inverse of the absolutePixelPositionY a row is drawn at.
+        // The row under the pointer. This inverts how arrangeSpans sets absolutePixelPositionY.
         const hotRowIndex = Math.floor((this.pointerY - this.top) / this.spanRowOffset);
 
         this.hotSpan =
@@ -802,7 +911,6 @@ export class TraceRenderer {
     private arrangeSpans() {
         this.spansByRow = [];
 
-        // reset for fresh arrange
         for (const span of this.spans) {
             span.rowIndex = 0;
             span.childrenDepth = 0;
@@ -822,53 +930,15 @@ export class TraceRenderer {
                 : this.spans.filter(s => !spansToRemove.has(s));
 
         if (this.groupSpans) {
-            let spansDepthFirst = this.filteredSpans
-                .filter(s => s.parent === undefined)
-                .flatMap(s => [...getSpansDepthFirst(s)]);
-
-            if (spansToRemove !== undefined) {
-                spansDepthFirst = spansDepthFirst.filter(s => !spansToRemove.has(s));
-            }
-
-            for (const span of spansDepthFirst) {
-                let isInserted = false;
-                const isInSiblingSpan = (span.earlierSibling?.adjustedEndTimeMs ?? 0) > span.adjustedStartTimeMs;
-
-                let rowIndex = isInSiblingSpan
-                    ? span.earlierSibling!.rowIndex + span.earlierSibling!.childrenDepth + 1
-                    : (span.parent?.rowIndex ?? -1) + 1;
-
-                for (; rowIndex < this.spansByRow.length; rowIndex++) {
-                    const rowSpans = this.spansByRow[rowIndex];
-                    if (rowSpans[rowSpans.length - 1].adjustedEndTimeMs > span.adjustedStartTimeMs) {
-                        continue;
-                    }
-
-                    span.rowIndex = rowIndex;
-                    rowSpans.push(span);
-                    isInserted = true;
-                    break;
-                }
-
-                if (!isInserted) {
-                    span.rowIndex = this.spansByRow.length;
-                    this.spansByRow.push([span]);
-                }
-
-                span.absolutePixelPositionY = this.spanRowOffset * span.rowIndex;
-
-                for (let depth = 1, parent = span.parent; parent !== undefined; depth++, parent = parent.parent) {
-                    if (parent.childrenDepth < depth) {
-                        parent.childrenDepth = depth;
-                    }
-                }
-            }
+            this.arrangeSpansGrouped(spansToRemove);
         } else {
             const placedSpans = new Set<SpanItem>();
 
-            // A child can start before its parent, so start order is not parents first. Placing the
-            // ancestors on demand is what keeps a span below the one it descends from. Hiding a span
-            // hides its descendants too, so an ancestor of anything filtered in is also filtered in.
+            // Places each span at the end of the first row below its parent that has room for it.
+            // A child can start before its parent, so start order doesn't put parents first.
+            // Each span places its parent first, so every span is on a lower row than its parent.
+            // Hiding a span hides its descendants too,
+            // so the ancestors of every span that is shown are shown as well.
             const placeSpan = (span: SpanItem) => {
                 if (placedSpans.has(span)) {
                     return;
@@ -881,9 +951,15 @@ export class TraceRenderer {
                 }
 
                 let isInserted = false;
-                for (let rowIndex = (span.parent?.rowIndex ?? -1) + 1; rowIndex < this.spansByRow.length; rowIndex++) {
+                for (
+                    let rowIndex = (span.parent?.rowIndex ?? -1) + 1;
+                    rowIndex < this.spansByRow.length;
+                    rowIndex++
+                ) {
                     const rowSpans = this.spansByRow[rowIndex];
-                    if (rowSpans[rowSpans.length - 1].adjustedEndTimeMs > span.adjustedStartTimeMs) {
+                    if (
+                        rowSpans[rowSpans.length - 1].adjustedEndTimeMs > span.adjustedStartTimeMs
+                    ) {
                         continue;
                     }
 
@@ -897,12 +973,189 @@ export class TraceRenderer {
                     span.rowIndex = this.spansByRow.length;
                     this.spansByRow.push([span]);
                 }
-
-                span.absolutePixelPositionY = this.spanRowOffset * span.rowIndex;
             };
 
             for (const span of this.filteredSpans) {
                 placeSpan(span);
+            }
+        }
+
+        for (const span of this.filteredSpans) {
+            span.absolutePixelPositionY = this.spanRowOffset * span.rowIndex;
+        }
+    }
+
+    /**
+     * Places each span below its parent, so that each subtree reads as one block.
+     * When a span starts while an earlier sibling is still running,
+     * the span and its subtree are laid out on their own as a block.
+     * The block then goes in whole, above or below the sibling's block but never inside it.
+     * A span overruns its parent when it ends after the parent.
+     * An overrunning span would take rows that the parent's later siblings need.
+     * So overrunning spans and their subtrees go last, as blocks placed in the same way.
+     * A span whose parent isn't in the trace goes in as a block too, as high up as it fits.
+     */
+    private arrangeSpansGrouped(spansToRemove?: Set<SpanItem>) {
+        const placedSpans = new Set<SpanItem>();
+        let overrunningSpans: SpanItem[] = [];
+        let siblingSweeps = new Map<SpanItem | string | undefined, SiblingSweep>();
+
+        // Spans whose parent isn't in the trace, grouped by the parent id that they name.
+        // Spans that name the same parent are siblings, even when that parent is missing.
+        const parentlessSpansByParentId = new Map<string | undefined, SpanItem[]>();
+
+        for (const span of this.filteredSpans) {
+            if (span.parent !== undefined) {
+                continue;
+            }
+
+            let siblings = parentlessSpansByParentId.get(span.parentSpanId);
+
+            if (siblings === undefined) {
+                siblings = [];
+                parentlessSpansByParentId.set(span.parentSpanId, siblings);
+            }
+
+            siblings.push(span);
+        }
+
+        // Finds which of a span's earlier siblings are placed and still running when it starts.
+        // Each sweep only moves forward through a list of siblings,
+        // so the siblings in a list have to be asked about in start order.
+        // Both passes below keep to that order.
+        const getRunningSiblings = (span: SpanItem): readonly SpanItem[] => {
+            const siblingsKey = span.parent ?? span.parentSpanId;
+            const siblings = span.parent?.children
+                ?? parentlessSpansByParentId.get(span.parentSpanId)!;
+
+            let sweep = siblingSweeps.get(siblingsKey);
+
+            if (sweep === undefined) {
+                sweep = { nextIndex: 0, running: [] };
+                siblingSweeps.set(siblingsKey, sweep);
+            }
+
+            while (sweep.nextIndex < siblings.length && siblings[sweep.nextIndex] !== span) {
+                const sibling = siblings[sweep.nextIndex++]!;
+
+                if (placedSpans.has(sibling)) {
+                    sweep.running.push(sibling);
+                }
+            }
+
+            sweep.running = sweep.running.filter(
+                s => s.adjustedEndTimeMs > span.adjustedStartTimeMs
+            );
+
+            return sweep.running;
+        };
+
+        // Places a span and its subtree, adding each span to the end of the first row with room.
+        // That is enough for a span that overlaps none of the siblings placed before it.
+        const placeInline = (span: SpanItem, rows: SpanItem[][], firstRowIndex: number) => {
+            let rowIndex = firstRowIndex;
+
+            while (
+                rowIndex < rows.length
+                && (rows[rowIndex]!.at(-1)?.adjustedEndTimeMs ?? 0) > span.adjustedStartTimeMs
+            ) {
+                rowIndex++;
+            }
+
+            span.rowIndex = rowIndex;
+            (rows[rowIndex] ??= []).push(span);
+            placedSpans.add(span);
+            span.childrenDepth = 0;
+
+            for (const child of span.children) {
+                if (spansToRemove?.has(child) === true) {
+                    continue;
+                }
+
+                if (isOverrunningParent(child, span)) {
+                    overrunningSpans.push(child);
+                    continue;
+                }
+
+                const runningSiblings = getRunningSiblings(child);
+
+                if (runningSiblings.length === 0) {
+                    placeInline(child, rows, rowIndex + 1);
+                } else {
+                    placeFitted(child, rows, runningSiblings);
+                }
+
+                span.childrenDepth = Math.max(
+                    span.childrenDepth,
+                    child.rowIndex + child.childrenDepth - rowIndex
+                );
+            }
+        };
+
+        const placeFitted = (
+            span: SpanItem,
+            rows: SpanItem[][],
+            runningSiblings: readonly SpanItem[]
+        ) => {
+            const blockRows: SpanItem[][] = [];
+            placeInline(span, blockRows, 0);
+
+            let rowIndex = (span.parent?.rowIndex ?? -1) + 1;
+
+            for (; ;) {
+                rowIndex = findBlockRowIndex(rows, blockRows, rowIndex);
+
+                const blockEndRowIndex = rowIndex + blockRows.length;
+                let clearRowIndex = rowIndex;
+
+                for (const sibling of runningSiblings) {
+                    const siblingEndRowIndex = sibling.rowIndex + sibling.childrenDepth + 1;
+
+                    if (rowIndex < siblingEndRowIndex && sibling.rowIndex < blockEndRowIndex) {
+                        clearRowIndex = Math.max(clearRowIndex, siblingEndRowIndex);
+                    }
+                }
+
+                if (clearRowIndex === rowIndex) {
+                    break;
+                }
+
+                rowIndex = clearRowIndex;
+            }
+
+            while (rows.length < rowIndex + blockRows.length) {
+                rows.push([]);
+            }
+
+            for (const [offset, blockRowSpans] of blockRows.entries()) {
+                const rowSpans = rows[rowIndex + offset]!;
+
+                for (const blockSpan of blockRowSpans) {
+                    blockSpan.rowIndex = rowIndex + offset;
+                    rowSpans.splice(findRowGap(rowSpans, blockSpan), 0, blockSpan);
+                }
+            }
+        };
+
+        // Spans with no parent in the trace are fitted into the first rows with room.
+        // Adding one to the end of a row would put it below every row that holds a later span.
+        // For a span whose parent is missing, those rows are most of the trace.
+        for (const span of this.filteredSpans) {
+            if (span.parent === undefined) {
+                placeFitted(span, this.spansByRow, getRunningSiblings(span));
+            }
+        }
+
+        // Overrunning spans are placed in rounds, in start order.
+        // A block can hold overrunning spans of its own, and those go in the next round.
+        // Each round starts again from the earliest span, so the sweeps start over too.
+        while (overrunningSpans.length > 0) {
+            const round = overrunningSpans.sort(compareSpanStarts);
+            overrunningSpans = [];
+            siblingSweeps = new Map();
+
+            for (const span of round) {
+                placeFitted(span, this.spansByRow, getRunningSiblings(span));
             }
         }
     }
@@ -926,21 +1179,20 @@ export class TraceRenderer {
     private render() {
         this.canvasContext.clearRect(0, 0, this.canvasElement.width, this.canvasElement.height);
 
-        // This gets unset with resizes etc, so just make sure it's always applied
-        this.canvasContext.font = `${this.fontSize}px monospace`;
+        // Resizing the canvas resets the context's state,
+        // so the text settings are set again on every render.
+        this.canvasContext.font = this.font;
         this.canvasContext.textBaseline = "middle";
 
-        const minChildTimeShadingPixelWidth = MIN_CHILD_TIME_SHADING_CSS_PIXELS * devicePixelRatioCache;
+        const minChildTimeShadingPixelWidth =
+            MIN_CHILD_TIME_SHADING_CSS_PIXELS * devicePixelRatioCache;
 
         for (const span of this.filteredSpans) {
+            // Skip spans that are entirely off the canvas.
             if (
-                // Off screen to the left
                 span.absolutePixelPositionX + span.pixelWidth + this.left < 0
-                // Off screen to the right
                 || span.absolutePixelPositionX + this.left > this.canvasElement.width
-                // Off screen to the top
                 || span.absolutePixelPositionY + this.spanHeightTotal + this.top < 0
-                // Off screen to the bottom
                 || span.absolutePixelPositionY + this.top > this.canvasElement.height) {
                 continue;
             }
@@ -955,7 +1207,11 @@ export class TraceRenderer {
             this.canvasContext.fillStyle = span.color;
             this.renderSpanBackground(span);
 
-            if (this.highlightSelfTime && span.children.length > 0 && span.pixelWidth >= minChildTimeShadingPixelWidth) {
+            if (
+                this.highlightSelfTime
+                && span.children.length > 0
+                && span.pixelWidth >= minChildTimeShadingPixelWidth
+            ) {
                 this.canvasContext.fillStyle = this.spanChildTimeOverlayColor;
                 this.renderSpanChildTime(span);
             }
@@ -975,11 +1231,15 @@ export class TraceRenderer {
                 case SpanKind.Producer:
                     {
                         const left = this.getSpanLeft(span);
-                        const bottom = this.getSpanTop(span) + this.spanHeightInner + this.spanBorderWidth;
+                        const bottom =
+                            this.getSpanTop(span) + this.spanHeightInner + this.spanBorderWidth;
 
                         this.canvasContext.beginPath();
                         this.canvasContext.moveTo(left, bottom)
-                        this.canvasContext.lineTo(left + span.pixelWidth - this.spanBorderWidth, bottom);
+                        this.canvasContext.lineTo(
+                            left + span.pixelWidth - this.spanBorderWidth,
+                            bottom
+                        );
 
                         this.canvasContext.strokeStyle = this.spanTransitionBorderColor;
                         this.canvasContext.lineWidth = this.spanBorderWidth;
@@ -995,7 +1255,10 @@ export class TraceRenderer {
 
                         this.canvasContext.beginPath();
                         this.canvasContext.moveTo(left, top)
-                        this.canvasContext.lineTo(left + span.pixelWidth - this.spanBorderWidth, top);
+                        this.canvasContext.lineTo(
+                            left + span.pixelWidth - this.spanBorderWidth,
+                            top
+                        );
 
                         this.canvasContext.strokeStyle = this.spanTransitionBorderColor;
                         this.canvasContext.lineWidth = this.spanBorderWidth;
@@ -1021,39 +1284,60 @@ export class TraceRenderer {
             }
 
             if (span.pixelWidth > this.characterPixelWidth) {
-                const absoluteTextLeft = this.left + Math.round(span.absolutePixelPositionX + this.spanInnerPadding + this.spanBorderWidth);
-                const absoluteTextWidth = span.pixelWidth - (this.spanBorderWidth * 2) - (this.spanInnerPadding * 2);
+                const absoluteTextLeft = this.left + Math.round(
+                    span.absolutePixelPositionX + this.spanInnerPadding + this.spanBorderWidth
+                );
+                const absoluteTextWidth =
+                    span.pixelWidth - (this.spanBorderWidth * 2) - (this.spanInnerPadding * 2);
                 const effectiveTextLeft = Math.max(0, absoluteTextLeft);
-                const effectiveTextWidth = Math.min(this.canvasElement.width, this.canvasElement.width - absoluteTextLeft, absoluteTextWidth - (effectiveTextLeft - absoluteTextLeft), absoluteTextWidth);
+                const effectiveTextWidth = Math.min(
+                    this.canvasElement.width,
+                    this.canvasElement.width - absoluteTextLeft,
+                    absoluteTextWidth - (effectiveTextLeft - absoluteTextLeft),
+                    absoluteTextWidth
+                );
 
                 this.canvasContext.fillStyle = this.spanTextColor;
                 this.canvasContext.fillText(
                     this.fitString(span.name, effectiveTextWidth),
                     effectiveTextLeft,
-                    this.top + Math.round(span.absolutePixelPositionY + (this.spanHeightTotal / 2)) + 2,
+                    this.top
+                        + Math.round(span.absolutePixelPositionY + (this.spanHeightTotal / 2))
+                        + 2,
                     effectiveTextWidth
                 );
 
                 const durationTextWidth = (this.characterPixelWidth * span.durationText.length);
-                if ((this.characterPixelWidth * span.name.length) + durationTextWidth + 1 < effectiveTextWidth) {
+                if (
+                    (this.characterPixelWidth * span.name.length) + durationTextWidth + 1
+                    < effectiveTextWidth
+                ) {
                     this.canvasContext.fillText(
                         span.durationText,
                         (effectiveTextLeft + effectiveTextWidth) - durationTextWidth,
-                        this.top + Math.round(span.absolutePixelPositionY + (this.spanHeightTotal / 2)) + 2,
+                        this.top
+                            + Math.round(span.absolutePixelPositionY + (this.spanHeightTotal / 2))
+                            + 2,
                         durationTextWidth
                     );
                 }
             }
         }
 
-        // Shaded under the time line, which is cleared and redrawn next, so the axis stays readable.
+        // The shade outside the zoom selection goes on before the time line is drawn.
+        // The time line clears its own strip first, so the axis stays readable.
         if (this.zoomSelection !== undefined) {
             const left = Math.min(this.zoomSelection.startX, this.zoomSelection.endX);
             const right = Math.max(this.zoomSelection.startX, this.zoomSelection.endX);
 
             this.canvasContext.fillStyle = this.zoomSelectionShadeColor;
             this.canvasContext.fillRect(0, 0, left, this.canvasElement.height);
-            this.canvasContext.fillRect(right, 0, this.canvasElement.width - right, this.canvasElement.height);
+            this.canvasContext.fillRect(
+                right,
+                0,
+                this.canvasElement.width - right,
+                this.canvasElement.height
+            );
         }
 
         this.canvasContext.clearRect(0, 0, this.canvasElement.width, this.timeLineHeight);
@@ -1071,15 +1355,18 @@ export class TraceRenderer {
             const timeMs = (left - this.left) / msToPixels;
             this.canvasContext.fillRect(left, 0, 1, this.timeLineHeight);
 
-            this.canvasContext.fillText(getTimeText(timeMs), segmentIndex * segmentWidth + 3, this.timeLineHeight / 2);
+            this.canvasContext.fillText(
+                getTimeText(timeMs),
+                segmentIndex * segmentWidth + 3,
+                this.timeLineHeight / 2
+            );
         }
 
         if (this.pointerX >= 0) {
-            // Time line indicator
+            // A line down the canvas at the pointer, labelled with the time at the pointer.
             this.canvasContext.fillStyle = this.timeLineColor;
             this.canvasContext.fillRect(this.pointerX, 0, 1, this.canvasElement.height);
 
-            // Time text
             const timeText = getTimeText((this.pointerX - this.left) / msToPixels);
 
             const timeTextWidth = (timeText.length + 2) * this.characterPixelWidth;
@@ -1106,7 +1393,10 @@ export class TraceRenderer {
         }
     }
 
-    /** The edges and the tooltip. The shade outside the edges goes on earlier, under the time line. */
+    /**
+     * Draws the edges and the tooltip of a zoom selection.
+     * render draws the shade outside the edges earlier, under the time line.
+     */
     private renderZoomSelection(selection: ZoomSelection, msToPixels: number) {
         const left = Math.min(selection.startX, selection.endX);
         const right = Math.max(selection.startX, selection.endX);
@@ -1116,12 +1406,13 @@ export class TraceRenderer {
         this.canvasContext.fillRect(left, 0, borderWidth, this.canvasElement.height);
         this.canvasContext.fillRect(right - borderWidth, 0, borderWidth, this.canvasElement.height);
 
-        // A release this narrow doesn't zoom.
+        // A selection this narrow doesn't zoom when released, so it gets no tooltip.
         if (right - left < MIN_ZOOM_SELECTION_CSS_PIXELS * devicePixelRatioCache) {
             return;
         }
 
-        // What the release will show, which the zoom limit can widen about the centre.
+        // The time window that releasing will zoom to.
+        // The zoom limit can widen the window about its centre.
         const centreMs = (((left + right) / 2) - this.left) / msToPixels;
         const windowMs = Math.max((right - left) / msToPixels, this.durationMs / this.maxZoomRatio);
         const startMs = centreMs - (windowMs / 2);
@@ -1138,14 +1429,19 @@ export class TraceRenderer {
         );
     }
 
-    /** One background per line, starting two lines down so the pointer doesn't cover the first. */
+    /**
+     * Draws tooltip lines beside the pointer, each line on its own background.
+     * The first line is two lines below the pointer, so the pointer doesn't cover it.
+     */
     private renderTooltip(lines: string[], pointerX: number, pointerY: number) {
         const padding = this.spanInnerPadding * 2;
         const itemHeight = this.fontSize + padding;
 
-        const lineWidths = lines.map(line => ((line.length + 2) * this.characterPixelWidth) + padding);
+        const lineWidths =
+            lines.map(line => ((line.length + 2) * this.characterPixelWidth) + padding);
 
-        // Placed by the widest line and flipped as a block, so the lines never end up either side of the pointer.
+        // The widest line decides which side of the pointer the tooltip goes on,
+        // so all the lines stay on the same side.
         const isFlipped = this.getHoverLabelLeft(pointerX, Math.max(...lineWidths)) < pointerX;
 
         this.canvasContext.textBaseline = "top";
@@ -1159,11 +1455,18 @@ export class TraceRenderer {
             this.canvasContext.fillRect(left, top, width, itemHeight);
 
             this.canvasContext.fillStyle = this.hoverTextColor;
-            this.canvasContext.fillText(line, left + this.characterPixelWidth - 1, top + this.spanInnerPadding);
+            this.canvasContext.fillText(
+                line,
+                left + this.characterPixelWidth - 1,
+                top + this.spanInnerPadding
+            );
         }
     }
 
-    /** Just right of the pointer, or just left of it when the label would run off the canvas. */
+    /**
+     * The left edge of a label beside the pointer.
+     * The label goes just right of the pointer, or just left when it would run off the canvas.
+     */
     private getHoverLabelLeft(pointerX: number, width: number): number {
         return pointerX + 1 + width > this.canvasElement.width
             ? pointerX - 1 - width
@@ -1180,9 +1483,9 @@ export class TraceRenderer {
     }
 
     /**
-     * Shades the stretches a span's children cover, which leaves its self time standing out.
-     * Stretches less than a pixel apart are drawn as one, 
-     * so a span costs no more draws than it is pixels wide.
+     * Shades the parts of a span that its children cover, so the span's self time stands out.
+     * Covered stretches less than a pixel apart are drawn as one.
+     * So a span never takes more draws than it is pixels wide.
      */
     private renderSpanChildTime(span: SpanItem) {
         const coverage = getChildCoverage(span);
@@ -1212,7 +1515,11 @@ export class TraceRenderer {
         let left = spanLeft + ((coverage[0]! - startMs) * pixelsPerMs);
         let right = spanLeft + ((coverage[1]! - startMs) * pixelsPerMs);
 
-        for (let index = 2; index < coverage.length && left < this.canvasElement.width; index += 2) {
+        for (
+            let index = 2;
+            index < coverage.length && left < this.canvasElement.width;
+            index += 2
+        ) {
             const nextLeft = spanLeft + ((coverage[index]! - startMs) * pixelsPerMs);
             const nextRight = spanLeft + ((coverage[index + 1]! - startMs) * pixelsPerMs);
 
@@ -1239,12 +1546,14 @@ export class TraceRenderer {
     }
 
     /**
-     * Works out which clock each span was timed against. Redo this whenever the attributes naming a
-     * clock change, since the offsets are then answering a different question.
+     * Works out which clock each span was timed on, and clears the clock offsets.
+     * Call this again whenever the attributes that name a clock change.
+     * The offsets were solved for the old clock groups, so they no longer apply.
      */
     private updateClockGroups() {
         for (const span of this.spans) {
-            // The attribute name is part of the key, so a fallback can't collide with a real instance id.
+            // The key includes the attribute name,
+            // so two attributes with the same value still give different clock groups.
             let clockGroup = "";
 
             for (const attributeName of this.clockGroupAttributeNames) {
@@ -1263,10 +1572,12 @@ export class TraceRenderer {
     }
 
     /**
-     * Applies the clock offsets, or takes them back off, and re-derives everything keyed off span times.
+     * Sets each span's adjusted times, then recalculates everything that depends on them.
+     * The adjusted times include the clock offsets only while clock skew is being adjusted.
      */
     private updateSpanTimes() {
-        // Solved on demand, so a trace nobody adjusts never pays for it.
+        // The offsets are solved only when first needed,
+        // so a trace whose clock skew is never adjusted never pays for solving them.
         const offsets = this.adjustClockSkew
             ? this.clockOffsetsByGroup ??= solveClockOffsets(this.spans)
             : undefined;
@@ -1278,17 +1589,14 @@ export class TraceRenderer {
             span.adjustedEndTimeMs = span.endTimeMs + offsetMs;
         }
 
-        // Spans do share a start time, and a sort is only stable against the order already there, so
-        // without the tiebreak a resort would arrange those ties differently to a first load.
-        this.spans.sort((a, b) =>
-            (a.adjustedStartTimeMs - b.adjustedStartTimeMs) || (a.sourceIndex - b.sourceIndex)
-        );
+        this.spans.sort(compareSpanStarts);
 
-        // Children are held in start order so that earlierSibling means what it says, and an offset
-        // that moves one sibling past another changes that order.
+        // Rebuilding the children from the sorted spans keeps each list in start order.
+        // Arranging and the self time both rely on that order.
+        // An offset can move one sibling past another, so the lists are rebuilt every time.
+        // The cached self time depends on the children, so it is cleared too.
         for (const span of this.spans) {
             span.children.length = 0;
-            span.earlierSibling = undefined;
             span.selfTimeText = undefined;
             span.childCoverageMs = undefined;
         }
@@ -1309,7 +1617,6 @@ export class TraceRenderer {
                 continue;
             }
 
-            span.earlierSibling = span.parent.children[span.parent.children.length - 1];
             span.parent.children.push(span);
         }
 
@@ -1348,7 +1655,10 @@ export class TraceRenderer {
         this.canvasElement.removeEventListener("dblclick", this.canvasElement_dblclick);
         this.canvasElement.removeEventListener("pointerout", this.canvasElement_pointerout);
         this.canvasElement.removeEventListener("wheel", this.canvasElement_wheel);
-        this.canvasElement.removeEventListener("lostpointercapture", this.canvasElement_lostpointercapture);
+        this.canvasElement.removeEventListener(
+            "lostpointercapture",
+            this.canvasElement_lostpointercapture
+        );
         window.removeEventListener("keydown", this.window_keydown);
         window.removeEventListener("keyup", this.window_keyup);
 
@@ -1359,20 +1669,32 @@ export class TraceRenderer {
 }
 
 /**
- * The view part way from one to another. Zoom is interpolated geometrically, about the one content
- * position that sits at the same screen x in both views, so everything on screen moves steadily one way.
- * Interpolating left linearly against a geometric zoom swings the target off screen and back.
+ * Returns the view part way from one view to another.
+ * Zoom is interpolated geometrically,
+ * about the one content position that sits at the same screen x in both views.
+ * That way, everything on screen moves steadily in one direction.
+ * Interpolating left linearly against a geometric zoom would swing the target off screen and back.
  */
-function interpolateView(from: ViewState, to: ViewState, canvasWidth: number, progress: number): ViewState {
+function interpolateView(
+    from: ViewState,
+    to: ViewState,
+    canvasWidth: number,
+    progress: number
+): ViewState {
     const top = from.top + ((to.top - from.top) * progress);
     const zoomChange = to.zoomRatio / from.zoomRatio;
 
     // With no change of zoom there is no fixed point, only a pan.
     if (Math.abs(zoomChange - 1) < 1e-9) {
-        return { zoomRatio: to.zoomRatio, left: from.left + ((to.left - from.left) * progress), top };
+        return {
+            zoomRatio: to.zoomRatio,
+            left: from.left + ((to.left - from.left) * progress),
+            top,
+        };
     }
 
-    const fixedContentPosition = (from.left - to.left) / (canvasWidth * (to.zoomRatio - from.zoomRatio));
+    const fixedContentPosition =
+        (from.left - to.left) / (canvasWidth * (to.zoomRatio - from.zoomRatio));
     const fixedX = from.left + (fixedContentPosition * canvasWidth * from.zoomRatio);
     const zoomRatio = from.zoomRatio * (zoomChange ** progress);
 
@@ -1383,7 +1705,11 @@ function easeOutCubic(progress: number): number {
     return 1 - ((1 - progress) ** 3);
 }
 
-/** A time on the axis, in the unit that suits the width of the window it sits in rather than its own size. */
+/**
+ * Formats a time on the axis.
+ * The unit suits the width of the time window rather than the time itself,
+ * so every label in a window uses the same unit.
+ */
 function formatTimeOffset(timeMs: number, timeWindowMs: number): string {
     return timeMs === 0
         ? "0"
@@ -1396,7 +1722,10 @@ function formatTimeOffset(timeMs: number, timeWindowMs: number): string {
                     : +(timeMs / 1000).toFixed(3) + "s";
 }
 
-/** A span without children leaves out its self time, which could only repeat the total. */
+/**
+ * The tooltip lines for a span.
+ * A span without children has no self time line, because its self time would repeat the total.
+ */
 function getSpanTooltipLines(span: SpanItem): string[] {
     const lines = [span.name, `Total: ${span.durationText}`];
 
@@ -1405,6 +1734,76 @@ function getSpanTooltipLines(span: SpanItem): string[] {
     }
 
     return lines;
+}
+
+/**
+ * Orders spans by start time, and spans that start together by their order in the source.
+ * A stable sort leaves ties in the order that they were already in.
+ * A resort starts from a different order than a first load,
+ * so without the tiebreak the two would arrange ties differently.
+ */
+function compareSpanStarts(a: SpanItem, b: SpanItem): number {
+    return (a.adjustedStartTimeMs - b.adjustedStartTimeMs) || (a.sourceIndex - b.sourceIndex);
+}
+
+/**
+ * Whether a span overruns its parent by ending after it.
+ * Only a span timed on its parent's clock can overrun the parent.
+ * A server span often outlasts the client call that it answers.
+ * Sometimes clock skew causes that,
+ * and sometimes the server finishes its response after the client stopped timing.
+ * Setting the server span aside would place most of the call's work away from the call.
+ */
+function isOverrunningParent(span: SpanItem, parent: SpanItem): boolean {
+    return span.clockGroup === parent.clockGroup
+        && span.adjustedEndTimeMs > parent.adjustedEndTimeMs;
+}
+
+/**
+ * Returns the index at which a span goes in a row held in start order.
+ * Returns -1 if the span overlaps a span already in the row.
+ * Spans in a row never overlap, so the row is in end order too.
+ * The binary search runs on end times.
+ */
+function findRowGap(rowSpans: readonly SpanItem[], span: SpanItem): number {
+    let low = 0;
+    let high = rowSpans.length;
+
+    while (low < high) {
+        const middle = (low + high) >>> 1;
+
+        if (rowSpans[middle]!.adjustedEndTimeMs > span.adjustedStartTimeMs) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+
+    return low < rowSpans.length && rowSpans[low]!.adjustedStartTimeMs < span.adjustedEndTimeMs
+        ? -1
+        : low;
+}
+
+/**
+ * Returns the first row index, from firstRowIndex on,
+ * at which a block of rows can be laid over the rows without overlapping any span.
+ */
+function findBlockRowIndex(
+    rows: readonly SpanItem[][],
+    blockRows: readonly SpanItem[][],
+    firstRowIndex: number
+): number {
+    for (let rowIndex = firstRowIndex; ; rowIndex++) {
+        const isFree = blockRows.every((blockRowSpans, offset) => {
+            const rowSpans = rows[rowIndex + offset];
+
+            return rowSpans === undefined || blockRowSpans.every(s => findRowGap(rowSpans, s) >= 0);
+        });
+
+        if (isFree) {
+            return rowIndex;
+        }
+    }
 }
 
 function* getSpansDepthFirst(span: SpanItem): Generator<SpanItem, void, unknown> {
@@ -1416,11 +1815,14 @@ function* getSpansDepthFirst(span: SpanItem): Generator<SpanItem, void, unknown>
 }
 
 /**
+ * Solves the offset to add to each clock's span times, so that no child starts before its parent.
  * Separate processes don't share a clock, so a child's recorded start can land before its parent's.
- * Taking each clock to be off by a constant turns that into one constraint per parent-child edge
- * crossing two clocks - offset[child] - offset[parent] >= parentStart - childStart - and relaxing them
- * to a fixpoint is Bellman-Ford. Constraints that contradict each other run out of passes still
- * unsatisfied, which is why row placement can't assume this worked.
+ * Each clock is taken to be off by a constant.
+ * Then each parent-child edge that crosses two clocks gives one constraint:
+ * offset[child] - offset[parent] >= parentStart - childStart.
+ * Relaxing the constraints until no offset changes is Bellman-Ford.
+ * Constraints that contradict each other are still unsatisfied when the passes run out,
+ * so row placement can't assume that every child starts after its parent.
  */
 function solveClockOffsets(spans: SpanItem[]): Map<string, number> {
     const offsets = new Map<string, number>();
@@ -1435,8 +1837,8 @@ function solveClockOffsets(spans: SpanItem[]): Map<string, number> {
         return offsets;
     }
 
-    // Keyed parent group, then child group; a single string key would need a separator that no
-    // attribute value can contain.
+    // Keyed by parent group, then by child group.
+    // A single string key would need a separator that no attribute value can contain.
     const constraintsByParentGroup = new Map<string, Map<string, number>>();
 
     for (const span of spans) {
@@ -1458,7 +1860,8 @@ function solveClockOffsets(spans: SpanItem[]): Map<string, number> {
             constraintsByParentGroup.set(parentGroup, constraints);
         }
 
-        // The tightest edge between two clocks is the one that has to be satisfied.
+        // Only the tightest constraint between two clocks is kept.
+        // Satisfying it satisfies the others.
         const minimumOffsetMs = span.parent.startTimeMs - span.startTimeMs;
         const existingMs = constraints.get(childGroup);
 
@@ -1486,8 +1889,10 @@ function solveClockOffsets(spans: SpanItem[]): Map<string, number> {
         }
     }
 
-    // Only the differences carry meaning, so rebase them to keep every span at or after where it was.
-    // Spread into Math.min instead of this and a trace with a lot of clocks in it overflows the stack.
+    // Only the differences between offsets matter.
+    // Rebasing them so the smallest is zero keeps every span at or after its recorded time.
+    // The smallest is found with a loop,
+    // because spreading a trace with a lot of clocks into Math.min overflows the stack.
     let smallestOffsetMs = Number.MAX_VALUE;
 
     for (const offsetMs of offsets.values()) {
@@ -1503,7 +1908,10 @@ function solveClockOffsets(spans: SpanItem[]): Map<string, number> {
     return offsets;
 }
 
-/** Commas, but not the ones inside rgb() and friends. */
+/**
+ * Splits a CSS list on its commas, but not on commas inside functions such as rgb().
+ * Returns the trimmed items, leaving out empty ones.
+ */
 function splitList(value: string): string[] {
     const items: string[] = [];
     let depth = 0;
@@ -1557,6 +1965,15 @@ interface ZoomSelection {
     readonly startX: number;
     endX: number;
     pointerY: number;
+}
+
+/**
+ * How far a sweep has got through a list of siblings.
+ * running holds the placed siblings that the sweep has passed and that are still running.
+ */
+interface SiblingSweep {
+    nextIndex: number;
+    running: SpanItem[];
 }
 
 interface ViewState {

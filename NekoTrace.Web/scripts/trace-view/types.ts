@@ -28,8 +28,9 @@ export interface SpanItem extends SpanData {
     readonly durationText: string;
 
     rowIndex: number;
+
+    /** How many rows below this one its subtree took up when last arranged. */
     childrenDepth: number;
-    earlierSibling?: SpanItem;
 
     /** Position in the list as it arrived, so that ordering stays put across a resort. */
     readonly sourceIndex: number;
