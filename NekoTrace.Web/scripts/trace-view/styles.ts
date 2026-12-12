@@ -291,7 +291,6 @@ neko-trace-view .inline-control input[type=checkbox] {
 /* --- The tips popover ----------------------------------------------------------------------------- */
 
 neko-trace-view hint {
-    position: relative;
     cursor: help;
 }
 
@@ -301,11 +300,10 @@ neko-trace-view hint-icon {
 
 neko-trace-view hint-content {
     display: none;
-    position: absolute;
+    position: fixed;
     position-anchor: --neko-trace-hint;
     position-area: bottom;
-    position-try-fallbacks: --neko-trace-hint-right, --neko-trace-hint-left;
-    top: anchor(bottom);
+    position-try-fallbacks: flip-block;
     z-index: 9001;
     padding: .5em;
     white-space: nowrap;
@@ -325,15 +323,5 @@ neko-trace-view hint-content {
 
 neko-trace-view hint:hover > hint-content {
     display: block;
-}
-
-@position-try --neko-trace-hint-right {
-    position-area: none;
-    left: anchor(left);
-}
-
-@position-try --neko-trace-hint-left {
-    position-area: none;
-    right: anchor(right);
 }
 `;
