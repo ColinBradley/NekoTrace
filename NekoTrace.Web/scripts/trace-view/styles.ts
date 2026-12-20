@@ -4,6 +4,8 @@
  *
  * A canvas takes no CSS, so the properties under "canvas painting" are read by script and applied while
  * drawing. Set them anywhere that cascades to the element; reloadStyle picks them up.
+ *
+ * Most colours are light-dark() pairs, so the view follows the host's color-scheme.
  */
 
 
@@ -32,34 +34,40 @@ const css = (strings: TemplateStringsArray) => strings.raw[0]!;
 
 const STYLES = css`
 neko-trace-view {
-    /* Canvas painting. Read by script, so only whole values work here - no calc(), no relative units. */
+    /*
+     * Canvas painting. These properties are read by script.
+     * A colour can be any CSS colour, including a light-dark() pair, because the script has the browser resolve it.
+     * The font size has to be a plain px value, because the script reads only the number.
+     */
     --neko-trace-font-family: monospace;
     --neko-trace-font-size: 14px;
-    --neko-trace-span-error-overlay-color: rgba(255, 0, 0, .7);
-    --neko-trace-span-parent-overlay-color: rgba(255, 255, 255, .2);
+    --neko-trace-span-error-overlay-color: light-dark(rgba(255, 0, 0, .5), rgba(255, 0, 0, .7));
+    --neko-trace-span-parent-overlay-color: light-dark(rgba(0, 0, 0, .12), rgba(255, 255, 255, .2));
     /* The canvas background at part opacity, so it wants changing along with that. */
-    --neko-trace-span-child-time-overlay-color: rgba(24, 24, 24, .8);
-    --neko-trace-span-active-border-color: #dd8451;
-    --neko-trace-span-hot-border-color: #FF8644;
-    --neko-trace-span-transition-border-color: #CCC9;
-    --neko-trace-span-text-color: #FFF;
-    --neko-trace-time-offset-text-color: #FFF;
-    --neko-trace-time-line-color: #FFF6;
+    --neko-trace-span-child-time-overlay-color: light-dark(rgba(245, 245, 245, .8), rgba(24, 24, 24, .8));
+    --neko-trace-span-active-border-color: light-dark(#C2571D, #dd8451);
+    --neko-trace-span-hot-border-color: light-dark(#E8590C, #FF8644);
+    --neko-trace-span-transition-border-color: light-dark(#4449, #CCC9);
+    --neko-trace-span-text-color: light-dark(#111, #FFF);
+    --neko-trace-time-offset-text-color: light-dark(#222, #FFF);
+    --neko-trace-time-line-color: light-dark(#0006, #FFF6);
     --neko-trace-hover-text-background-color: #000C;
     --neko-trace-hover-text-color: #FFF;
-    --neko-trace-zoom-selection-shade-color: #0009;
-    --neko-trace-zoom-selection-border-color: #FFFC;
+    --neko-trace-zoom-selection-shade-color: light-dark(#0004, #0009);
+    --neko-trace-zoom-selection-border-color: light-dark(#000C, #FFFC);
 
     /* One colour per distinct value of the attribute named by data-span-color-selector, in order. */
     --neko-trace-span-colors:
-        #3A4B33, #61594F, #3F4F44, #8E5E37, #004487,
-        #2A9D8F, #00BFFF, #4C4C9D, #A8D676, #5917BC,
-        #8F7842, #9B5DE5, #457B9D, #8F2C9E, #963F3F;
+        light-dark(#B5C9A8, #3A4B33), light-dark(#D3C8BB, #61594F), light-dark(#B3C7B9, #3F4F44),
+        light-dark(#E8BF9A, #8E5E37), light-dark(#9DC3EA, #004487), light-dark(#9FDCD3, #2A9D8F),
+        light-dark(#A6E4FA, #00BFFF), light-dark(#BDBDEB, #4C4C9D), light-dark(#D5EDB8, #A8D676),
+        light-dark(#C7A9F0, #5917BC), light-dark(#E0D0A8, #8F7842), light-dark(#D9C2F5, #9B5DE5),
+        light-dark(#B3CDE0, #457B9D), light-dark(#E3B5EA, #8F2C9E), light-dark(#E8B0B0, #963F3F);
 
     /* Ordinary CSS from here down. */
-    --neko-trace-canvas-background: #181818;
-    --neko-trace-button-border: 1px solid #555;
-    --neko-trace-copied-color: #26b050;
+    --neko-trace-canvas-background: light-dark(#F5F5F5, #181818);
+    --neko-trace-button-border: 1px solid light-dark(#BBB, #555);
+    --neko-trace-copied-color: light-dark(#1A8A3C, #26b050);
     --neko-trace-gap: 1em;
 
     display: block;
@@ -119,6 +127,9 @@ neko-trace-view .trace-view-canvas {
     min-height: 0;
     background-color: var(--neko-trace-canvas-background);
     cursor: grab;
+    /* Tells the script when color-scheme changes. See COLOR_SCHEME_PROBE_PROPERTY in traceView.ts. */
+    column-rule-color: light-dark(#000, #FFF);
+    transition: column-rule-color 1ms;
     touch-action: none;
 }
 
@@ -296,6 +307,15 @@ neko-trace-view hint {
 
 neko-trace-view hint-icon {
     anchor-name: --neko-trace-hint;
+    display: inline-grid;
+    place-items: center;
+    width: 1.3em;
+    height: 1.3em;
+    vertical-align: middle;
+    font-size: .85em;
+    line-height: 1;
+    border: 1px solid currentColor;
+    border-radius: 50%;
 }
 
 neko-trace-view hint-content {

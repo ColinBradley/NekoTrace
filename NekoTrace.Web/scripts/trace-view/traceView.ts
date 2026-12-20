@@ -10,6 +10,15 @@ let devicePixelRatioCache = window.devicePixelRatio;
 const DEFAULT_FONT_SIZE = 14;
 const DEFAULT_FONT_FAMILY = "monospace";
 
+/*
+ * The CSS property that tells the renderer when color-scheme changes, so that it can read the colours again.
+ * The browser has no event for a change of color-scheme.
+ * Instead, styles.ts sets this property on the canvas to a light-dark() pair, with a transition.
+ * A change of color-scheme changes the property's value, so the canvas gets a transitionend event.
+ * The property is safe to use because it draws nothing outside a multi-column layout.
+ */
+const COLOR_SCHEME_PROBE_PROPERTY = "column-rule-color";
+
 // The attributes that identify a span's clock, most specific first.
 // One service can run as several instances, and each instance has its own clock.
 // These are the OpenTelemetry names, but what identifies a clock is up to the exporter.
@@ -136,6 +145,7 @@ export class TraceRenderer {
         canvasElement.addEventListener("pointerout", this.canvasElement_pointerout);
         canvasElement.addEventListener("wheel", this.canvasElement_wheel);
         canvasElement.addEventListener("lostpointercapture", this.canvasElement_lostpointercapture);
+        canvasElement.addEventListener("transitionend", this.canvasElement_transitionend);
 
         this.resizeObserver = new ResizeObserver(this.canvasElement_resized);
 
@@ -194,10 +204,30 @@ export class TraceRenderer {
     public reloadStyle() {
         const computed = getComputedStyle(this.canvasElement);
 
-        const read = (name: string, fallback: string) => {
+        const readRaw = (name: string, fallback: string) => {
             const value = computed.getPropertyValue(name).trim();
             return value.length > 0 ? value : fallback;
         };
+
+        const inlineColor = this.canvasElement.style.color;
+
+        /*
+         * Resolves a CSS colour to one that a canvas can draw with.
+         * The browser returns a custom property as plain text, so a light-dark() pair arrives unresolved,
+         * and a canvas rejects light-dark().
+         * Setting the text as the element's own color makes the browser pick the side for its color-scheme.
+         * Text that isn't a colour is returned unchanged.
+         */
+        const resolveColor = (value: string) => {
+            if (!CSS.supports("color", value)) {
+                return value;
+            }
+
+            this.canvasElement.style.color = value;
+            return computed.color;
+        };
+
+        const read = (name: string, fallback: string) => resolveColor(readRaw(name, fallback));
 
         this.spanErrorOverlayColor =
             read("--neko-trace-span-error-overlay-color", this.spanErrorOverlayColor);
@@ -226,15 +256,17 @@ export class TraceRenderer {
         this.zoomSelectionBorderColor =
             read("--neko-trace-zoom-selection-border-color", this.zoomSelectionBorderColor);
 
-        const palette = splitList(read("--neko-trace-span-colors", ""));
+        const palette = splitList(readRaw("--neko-trace-span-colors", "")).map(resolveColor);
+
+        this.canvasElement.style.color = inlineColor;
 
         if (palette.length > 0) {
             this.spanBackgroundColors = palette;
         }
 
-        this.fontFamily = read("--neko-trace-font-family", DEFAULT_FONT_FAMILY);
+        this.fontFamily = readRaw("--neko-trace-font-family", DEFAULT_FONT_FAMILY);
 
-        const fontSize = Number.parseFloat(read("--neko-trace-font-size", ""));
+        const fontSize = Number.parseFloat(readRaw("--neko-trace-font-size", ""));
         this.baseFontSize = Number.isFinite(fontSize) && fontSize > 0
             ? fontSize
             : DEFAULT_FONT_SIZE;
@@ -469,6 +501,13 @@ export class TraceRenderer {
     private readonly canvasElement_lostpointercapture = (e: PointerEvent) => {
         if (e.pointerId === this.zoomSelection?.pointerId) {
             this.cancelZoomSelection();
+        }
+    };
+
+    /** Reads the colours again after a change of color-scheme. See COLOR_SCHEME_PROBE_PROPERTY. */
+    private readonly canvasElement_transitionend = (e: TransitionEvent) => {
+        if (e.target === this.canvasElement && e.propertyName === COLOR_SCHEME_PROBE_PROPERTY) {
+            this.reloadStyle();
         }
     };
 
@@ -1659,6 +1698,7 @@ export class TraceRenderer {
             "lostpointercapture",
             this.canvasElement_lostpointercapture
         );
+        this.canvasElement.removeEventListener("transitionend", this.canvasElement_transitionend);
         window.removeEventListener("keydown", this.window_keydown);
         window.removeEventListener("keyup", this.window_keyup);
 

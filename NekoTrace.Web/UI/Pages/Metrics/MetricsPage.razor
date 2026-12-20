@@ -67,7 +67,11 @@
 		</QuickGrid>
 	</div>
 
-	@if (this.SelectedMetric is MetricDatapoints metricDatapoints)
+	@* Draw no chart until the theme is known, because the theme's arrival re-renders the page. An ApexChart that is re-rendered during its own first render never appears. *@
+	@if (!this.BrowserTheme.IsKnown)
+	{
+	}
+	else if (this.SelectedMetric is MetricDatapoints metricDatapoints)
 	{
 		var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Where(a => a.Value.HasStringValue).Select(a => a.Value.StringValue)));
 

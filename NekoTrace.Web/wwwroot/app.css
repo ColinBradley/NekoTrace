@@ -1,5 +1,5 @@
 :root {
-	color-scheme: dark;
+	color-scheme: light dark;
 	font-family: sans-serif;
 }
 
@@ -20,11 +20,11 @@ body {
 }
 
 a {
-	color: #758da3;
+	color: light-dark(#2f6390, #758da3);
 }
 
 	a.active {
-		color: #aecbe6;
+		color: light-dark(#163d60, #aecbe6);
 	}
 
 h1:focus {
@@ -164,7 +164,7 @@ input[type=checkbox] {
 
 th {
 	font-weight: normal;
-	background-color: #374151;
+	background-color: light-dark(#d9dee5, #374151);
 }
 
 td {
@@ -179,15 +179,15 @@ td {
 }
 
 	.quickgrid tbody tr:hover {
-		background-color: #1c2831;
+		background-color: light-dark(#e3edf5, #1c2831);
 	}
 
 	.quickgrid tbody tr:has(.trace-error-true,.span-error-true) {
-		background-color: #ff000057;
+		background-color: light-dark(#ff000030, #ff000057);
 	}
 
 		.quickgrid tbody tr:has(.trace-error-true,.span-error-true):hover {
-			background-color: #ff000080;
+			background-color: light-dark(#ff000050, #ff000080);
 		}
 
 .quickgrid .col-header-content {
@@ -203,7 +203,7 @@ td {
 }
 
 .quickgrid[theme=dark] .col-options {
-	background-color: black;
+	background-color: canvas;
 	max-height: 70vh;
 	overflow: auto;
 }

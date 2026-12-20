@@ -76,7 +76,11 @@ export class TraceViewElement extends HTMLElement {
         return this.traceData;
     }
 
-    /** Re-reads the colours and font from CSS. Call it after a theme change; nothing else needs to. */
+    /**
+     * Re-reads the colours and font from CSS.
+     * Call reloadStyle after changing any of the view's custom properties.
+     * A change of color-scheme doesn't need the call, because the view detects the change itself.
+     */
     public reloadStyle() {
         this.renderer?.reloadStyle();
     }

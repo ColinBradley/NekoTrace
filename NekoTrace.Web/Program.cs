@@ -99,6 +99,7 @@ var webAppTask = Task.Run(async () =>
     webAppBuilder.Services.AddApexCharts();
     webAppBuilder.Services.AddHttpContextAccessor();
     webAppBuilder.Services.AddScoped<BrowserTimeZone>();
+    webAppBuilder.Services.AddScoped<BrowserTheme>();
     webAppBuilder.Services.AddRazorComponents().AddInteractiveServerComponents();
     webAppBuilder.Services.AddControllers();
 

@@ -66,7 +66,7 @@ function createHint(): HTMLElement {
     const hint = document.createElement("hint");
 
     const icon = document.createElement("hint-icon");
-    icon.textContent = "❔";
+    icon.textContent = "?";
 
     const content = document.createElement("hint-content");
     content.innerHTML = `<h2>Tips</h2><ul>${TIPS.map(t => `<li>${t}</li>`).join("")}</ul>`;

@@ -4,10 +4,16 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using NekoTrace.Web.Services;
 
-public sealed partial class MainLayout
+public sealed partial class MainLayout : IAsyncDisposable
 {
+    private IJSObjectReference? mThemeModule;
+    private DotNetObjectReference<MainLayout>? mSelfReference;
+
     [Inject]
     public required BrowserTimeZone BrowserTimeZone { get; set; }
+
+    [Inject]
+    public required BrowserTheme BrowserTheme { get; set; }
 
     [Inject]
     public required IJSRuntime JSRuntime { get; set; }
@@ -56,6 +62,42 @@ public sealed partial class MainLayout
         if (this.BrowserTimeZone.TrySet(timeZoneId))
         {
             this.TimeZoneId = timeZoneId;
+        }
+
+        mThemeModule = await this.JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import",
+            "/js/theme.js"
+        );
+
+        mSelfReference = DotNetObjectReference.Create(this);
+
+        await mThemeModule.InvokeVoidAsync(
+            "registerIsDarkChanged",
+            mSelfReference,
+            nameof(this.OnSystemThemeChanged)
+        );
+
+        this.BrowserTheme.SetIsDark(await mThemeModule.InvokeAsync<bool>("isDark"));
+    }
+
+    [JSInvokable]
+    public void OnSystemThemeChanged(bool isDark) =>
+        this.BrowserTheme.SetIsDark(isDark);
+
+    public async ValueTask DisposeAsync()
+    {
+        mSelfReference?.Dispose();
+
+        if (mThemeModule is not null)
+        {
+            try
+            {
+                await mThemeModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The browser has disconnected, so there is no module left to dispose.
+            }
         }
     }
 }

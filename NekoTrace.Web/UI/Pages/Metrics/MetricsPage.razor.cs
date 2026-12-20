@@ -4,10 +4,11 @@ using ApexCharts;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
 using NekoTrace.Web.Repositories.Metrics;
+using NekoTrace.Web.Services;
 using OpenTelemetry.Proto.Metrics.V1;
 using System.Linq;
 
-public partial class MetricsPage
+public sealed partial class MetricsPage : IDisposable
 {
     private bool mHasPendingRender;
 
@@ -55,11 +56,11 @@ public partial class MetricsPage
                 Show = false,
             }
         };
-        this.HistogramChartOptions.Grid = this.MetricChartOptions.Grid = new Grid()
-        {
-            BorderColor = "#333",
-        };
+        this.HistogramChartOptions.Grid = this.MetricChartOptions.Grid = new Grid();
     }
+
+    [Inject]
+    public required BrowserTheme BrowserTheme { get; set; }
 
     [Inject]
     public required MetricsRepository MetricsRepo { get; set; }
@@ -106,6 +107,15 @@ public partial class MetricsPage
 
     private ApexChartOptions<HistogramItem> HistogramChartOptions { get; } = new();
 
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+
+        this.ApplyTheme();
+
+        this.BrowserTheme.Changed += this.BrowserTheme_Changed;
+    }
+
     protected override void OnAfterRender(bool firstRender)
     {
         base.OnAfterRender(firstRender);
@@ -149,6 +159,19 @@ public partial class MetricsPage
         );
     }
 
+    private void ApplyTheme()
+    {
+        // Both sets of chart options share one Theme and one Grid, so these changes reach both charts.
+        this.MetricChartOptions.Theme.Mode = this.BrowserTheme.IsDark ? Mode.Dark : Mode.Light;
+        this.MetricChartOptions.Grid.BorderColor = this.BrowserTheme.IsDark ? "#333" : "#DDD";
+    }
+
+    private void BrowserTheme_Changed()
+    {
+        this.ApplyTheme();
+        this.Refresh();
+    }
+
     private async void MetricLink_Click()
     {
         this.Refresh();
@@ -162,6 +185,11 @@ public partial class MetricsPage
     private void ShowScopeName_Input(ChangeEventArgs e)
     {
         this.Navigation.NavigateTo(this.Navigation.GetUriWithQueryParameter(nameof(this.ShowScopeName), (bool)e.Value!));
+    }
+
+    public void Dispose()
+    {
+        this.BrowserTheme.Changed -= this.BrowserTheme_Changed;
     }
 
     private sealed record HistogramItem(ulong Count, double Bound);
