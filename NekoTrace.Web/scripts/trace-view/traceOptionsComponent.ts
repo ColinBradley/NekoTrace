@@ -5,6 +5,7 @@ export class TraceOptionsComponent {
     private readonly groupSpansComponent: CheckBoxComponent;
     private readonly adjustClockSkewComponent: CheckBoxComponent;
     private readonly highlightSelfTimeComponent: CheckBoxComponent;
+    private readonly showMinimapComponent: CheckBoxComponent;
 
     public constructor(root: HTMLElement) {
         this.groupSpansComponent = createCheckbox(
@@ -22,10 +23,16 @@ export class TraceOptionsComponent {
             checked => writeUrlParameter(queryOptionNames.highlightSelfTime, checked ? undefined : "false")
         );
 
+        this.showMinimapComponent = createCheckbox(
+            "Show Minimap",
+            checked => writeUrlParameter(queryOptionNames.showMinimap, checked ? undefined : "false")
+        );
+
         root.append(
             this.groupSpansComponent.root,
             this.adjustClockSkewComponent.root,
             this.highlightSelfTimeComponent.root,
+            this.showMinimapComponent.root,
             createHint()
         );
     }
@@ -34,6 +41,7 @@ export class TraceOptionsComponent {
         this.groupSpansComponent.input.checked = options.groupSpans;
         this.adjustClockSkewComponent.input.checked = options.adjustClockSkew;
         this.highlightSelfTimeComponent.input.checked = options.highlightSelfTime;
+        this.showMinimapComponent.input.checked = options.showMinimap;
     }
 }
 
@@ -60,6 +68,7 @@ const TIPS = [
     "<code>Alt + Shift + MouseWheel</code> to scroll horizontally.",
     "<code>Shift</code> + click and drag to zoom to a time range. <code>Escape</code> or releasing <code>Shift</code> cancels.",
     "Double click to reset zoom and location.",
+    "Click or drag on the minimap to move the view. <code>Shift</code> + drag and double click also work on the minimap.",
 ];
 
 function createHint(): HTMLElement {

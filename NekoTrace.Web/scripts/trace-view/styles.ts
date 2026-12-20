@@ -57,6 +57,9 @@ neko-trace-view {
     --neko-trace-zoom-selection-border-color: light-dark(#000C, #FFFC);
     --neko-trace-scroll-bar-color: light-dark(#0006, #FFF6);
     --neko-trace-scroll-bar-hot-color: light-dark(#000B, #FFFB);
+    --neko-trace-minimap-border-color: light-dark(#BBB, #555);
+    --neko-trace-minimap-shade-color: light-dark(#0004, #0007);
+    --neko-trace-minimap-view-border-color: light-dark(#000C, #FFFC);
 
     /* One colour per distinct value of the attribute named by data-span-color-selector, in order. */
     --neko-trace-span-colors:
@@ -134,6 +137,10 @@ neko-trace-view .trace-view-canvas {
     transition: column-rule-color 1ms;
     touch-action: none;
 }
+
+    neko-trace-view .trace-view-canvas.minimap-hot {
+        cursor: pointer;
+    }
 
     neko-trace-view .trace-view-canvas.panning {
         cursor: grabbing;

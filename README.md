@@ -40,3 +40,4 @@ Neko means cat in Japanese, cats are small and cute. They are not dogs with lots
 - `Alt + Shift + MouseWheel` to scroll horizontally.
 - `Shift` + click and drag to zoom to a time range. `Escape` or releasing `Shift` cancels.
 - Double click to reset zoom and location.
+- Click or drag on the minimap to move the view. `Shift` + drag and double click also work on the minimap.
