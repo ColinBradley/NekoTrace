@@ -1,4 +1,5 @@
 import { formatDuration } from "./localValueFormatting.ts";
+import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
 import type { TraceViewOptions } from "./urlState.ts";
@@ -106,6 +107,8 @@ export class TraceRenderer {
 
     private zoomSelection?: ZoomSelection;
 
+    private readonly scrollBars: ScrollBars;
+
     private readonly selectedSpansParents = new Set<SpanItem>();
     private readonly hotSpansParents = new Set<SpanItem>();
     private hotSpan?: SpanItem;
@@ -136,6 +139,14 @@ export class TraceRenderer {
     public constructor(canvasElement: HTMLCanvasElement) {
         this.canvasElement = canvasElement;
         this.canvasContext = canvasElement.getContext("2d")!;
+
+        this.scrollBars = new ScrollBars(canvasElement, () => ({
+            left: this.left,
+            top: this.top,
+            contentWidth: this.canvasElement.width * this.zoomRatio,
+            contentHeight: this.spansByRow.length * this.spanRowOffset,
+            viewportTop: this.timeLineHeight,
+        }));
 
         canvasElement.addEventListener("pointermove", this.canvasElement_pointermove);
         canvasElement.addEventListener("pointerdown", this.canvasElement_pointerdown);
@@ -255,6 +266,10 @@ export class TraceRenderer {
             read("--neko-trace-zoom-selection-shade-color", this.zoomSelectionShadeColor);
         this.zoomSelectionBorderColor =
             read("--neko-trace-zoom-selection-border-color", this.zoomSelectionBorderColor);
+        this.scrollBars.color =
+            read("--neko-trace-scroll-bar-color", this.scrollBars.color);
+        this.scrollBars.hotColor =
+            read("--neko-trace-scroll-bar-hot-color", this.scrollBars.hotColor);
 
         const palette = splitList(readRaw("--neko-trace-span-colors", "")).map(resolveColor);
 
@@ -295,6 +310,7 @@ export class TraceRenderer {
         this.spanHeightTotal = this.spanHeightInner + (this.spanBorderWidth * 2);
         this.spanRowOffset = this.spanHeightTotal;
         this.timeLineHeight = this.fontSize + this.spanInnerPadding;
+        this.scrollBars.updateMetrics(devicePixelRatioCache);
 
         this.font = `${this.fontSize}px ${this.fontFamily}`;
         this.canvasContext.font = this.font;
@@ -409,6 +425,11 @@ export class TraceRenderer {
     }
 
     private readonly canvasElement_pointermove = (e: PointerEvent) => {
+        if (this.scrollBars.isDragging && !this.scrollBars.isDraggedBy(e.pointerId)) {
+            return;
+        }
+
+        this.scrollBars.show();
         this.pointerX = e.offsetX * devicePixelRatioCache;
         this.pointerY = e.offsetY * devicePixelRatioCache;
 
@@ -422,6 +443,17 @@ export class TraceRenderer {
 
             this.zoomSelection.endX = this.clampToCanvasX(this.pointerX);
             this.zoomSelection.pointerY = this.pointerY;
+
+            this.render();
+            return;
+        }
+
+        if (this.scrollBars.isDragging) {
+            const { left, top } =
+                this.scrollBars.getDraggedPosition(this.pointerX, this.pointerY);
+
+            this.left = left;
+            this.top = top;
 
             this.render();
             return;
@@ -443,7 +475,7 @@ export class TraceRenderer {
     };
 
     private readonly canvasElement_pointerdown = (e: PointerEvent) => {
-        if (this.zoomSelection !== undefined) {
+        if (this.zoomSelection !== undefined || this.scrollBars.isDragging) {
             return;
         }
 
@@ -451,6 +483,17 @@ export class TraceRenderer {
             // The selection band is drawn against the current view, so the view has to stop moving.
             this.stopViewAnimation();
             this.beginZoomSelection(e);
+            return;
+        }
+
+        if (this.scrollBars.isHot && e.button === 0) {
+            // The drag sets the view's position, and a running animation would overwrite it.
+            this.stopViewAnimation();
+            this.scrollBars.beginDrag(
+                e.pointerId,
+                e.offsetX * devicePixelRatioCache,
+                e.offsetY * devicePixelRatioCache
+            );
             return;
         }
 
@@ -486,6 +529,14 @@ export class TraceRenderer {
             return;
         }
 
+        if (this.scrollBars.isDragging) {
+            if (this.scrollBars.isDraggedBy(e.pointerId)) {
+                this.endScrollBarDrag();
+            }
+
+            return;
+        }
+
         if (this.isPanning) {
             this.canvasElement.releasePointerCapture(e.pointerId);
             this.canvasElement.classList.remove("panning");
@@ -494,13 +545,17 @@ export class TraceRenderer {
     };
 
     /**
-     * Cancels a zoom selection that has lost its pointer capture.
-     * A pointerup ends the selection before the capture is released,
-     * so a selection still in progress here lost its capture some other way.
+     * Ends a zoom selection or a scroll bar drag that has lost its pointer capture.
+     * A pointerup ends the selection or drag before the capture is released,
+     * so a selection or drag still in progress here lost its capture some other way.
      */
     private readonly canvasElement_lostpointercapture = (e: PointerEvent) => {
         if (e.pointerId === this.zoomSelection?.pointerId) {
             this.cancelZoomSelection();
+        }
+
+        if (this.scrollBars.isDraggedBy(e.pointerId)) {
+            this.endScrollBarDrag();
         }
     };
 
@@ -549,6 +604,7 @@ export class TraceRenderer {
         // Otherwise the detail panel would change for every span that the drag crosses.
         this.hotSpan = undefined;
         this.hotSpansParents.clear();
+        this.scrollBars.clearHot();
         this.reportActiveSpan();
 
         // Keys are listened for on the window, because the canvas never takes focus.
@@ -578,6 +634,13 @@ export class TraceRenderer {
         }
 
         return selection;
+    }
+
+    private endScrollBarDrag() {
+        this.scrollBars.endDrag();
+
+        this.setHotSpan();
+        this.render();
     }
 
     /**
@@ -692,6 +755,10 @@ export class TraceRenderer {
     }
 
     private readonly canvasElement_dblclick = () => {
+        if (this.scrollBars.isHot) {
+            return;
+        }
+
         // Reset the view to the whole trace.
         this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
 
@@ -705,6 +772,7 @@ export class TraceRenderer {
     private readonly canvasElement_pointerout = (e: PointerEvent) => {
         this.hotSpan = undefined;
         this.hotSpansParents.clear();
+        this.scrollBars.hide();
         this.pointerX = -1;
         this.pointerY = -1;
 
@@ -715,6 +783,10 @@ export class TraceRenderer {
 
     private readonly canvasElement_wheel = (e: WheelEvent) => {
         e.preventDefault();
+
+        if (this.scrollBars.isDragging) {
+            return;
+        }
 
         // Trackpads and high-resolution mouse wheels report pixel deltas.
         // Those pan and zoom more gently than the line deltas from an ordinary wheel.
@@ -759,6 +831,9 @@ export class TraceRenderer {
 
             return;
         }
+
+        // The spans and scroll bars have moved, so what is under the pointer may have changed.
+        this.setHotSpan();
 
         this.render();
     };
@@ -927,12 +1002,27 @@ export class TraceRenderer {
         this.activeSpanChangedCallback?.(activeSpan);
     }
 
+    /**
+     * Sets the hot scroll bar or the hot span from what is under the pointer.
+     * A scroll bar is drawn over the spans, so no span is hot while a scroll bar is hot.
+     */
     private setHotSpan() {
+        if (this.scrollBars.isDragging) {
+            return;
+        }
+
+        if (this.isPanning || this.zoomSelection !== undefined) {
+            this.scrollBars.clearHot();
+        } else {
+            this.scrollBars.updateHot(this.pointerX, this.pointerY);
+        }
+
         // The row under the pointer. This inverts how arrangeSpans sets absolutePixelPositionY.
         const hotRowIndex = Math.floor((this.pointerY - this.top) / this.spanRowOffset);
 
-        this.hotSpan =
-            (this.spansByRow[hotRowIndex] ?? [])
+        this.hotSpan = this.scrollBars.isHot
+            ? undefined
+            : (this.spansByRow[hotRowIndex] ?? [])
                 .find(s =>
                     (this.left + s.absolutePixelPositionX) < this.pointerX
                     && (this.left + s.absolutePixelPositionX + s.pixelWidth) > this.pointerX
@@ -1362,6 +1452,8 @@ export class TraceRenderer {
                 }
             }
         }
+
+        this.scrollBars.render(this.canvasContext);
 
         // The shade outside the zoom selection goes on before the time line is drawn.
         // The time line clears its own strip first, so the axis stays readable.
