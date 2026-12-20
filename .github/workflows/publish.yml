@@ -57,3 +57,14 @@ jobs:
           docker tag colinbradley/nekotrace:${{ github.sha }} colinbradley/nekotrace:v${{ steps.NekoTraceWebVersion.outputs.version }}
           docker push colinbradley/nekotrace:latest
           docker push colinbradley/nekotrace:v${{ steps.NekoTraceWebVersion.outputs.version }}
+
+      - name: Retag and push Grafana LGTM docker image
+        run: |
+          lgtm_version=$(sed -n 's/^ARG LGTM_VERSION=//p' ./NekoTrace.Grafana/Dockerfile)
+          image=colinbradley/nekotrace-grafana-lgtm
+          version_tag=v${{ steps.NekoTraceWebVersion.outputs.version }}-lgtm${lgtm_version}
+          docker pull $image:${{ github.sha }}
+          docker tag $image:${{ github.sha }} $image:latest
+          docker tag $image:${{ github.sha }} $image:$version_tag
+          docker push $image:latest
+          docker push $image:$version_tag

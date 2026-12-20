@@ -3,6 +3,7 @@
     <File Path=".editorconfig" />
   </Folder>
   <Project Path="NekoTrace.Cli/NekoTrace.Cli.csproj" />
+  <Project Path="NekoTrace.Grafana/NekoTrace.Grafana.csproj" />
   <Project Path="NekoTrace.Tests/NekoTrace.Tests.csproj" />
   <Project Path="NekoTrace.Web/NekoTrace.Web.csproj" />
 </Solution>

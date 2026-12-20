@@ -1,0 +1,186 @@
+// Importing index.ts also defines the viewer's custom element, so a type-only import isn't enough.
+import { ELEMENT_NAME, type TraceViewElement } from "../../NekoTrace.Web/scripts/trace-view/index.ts";
+import { isDefaultView, setIsDefaultView } from "./defaultView.ts";
+import type { GrafanaData, GrafanaRuntime, GrafanaTheme } from "./grafana.ts";
+import { findKeptSpans } from "./latestTrace.ts";
+import { fetchSpans } from "./tempoTrace.ts";
+import { buildThemeStyles } from "./theme.ts";
+import { showTraceSummary } from "./traceSummary.ts";
+import type { SpanData } from "../../NekoTrace.Web/scripts/trace-view/types.ts";
+
+export interface TraceDisplayHost {
+    readonly data: GrafanaData;
+    readonly runtime: GrafanaRuntime;
+
+    /** Elements for the end of the header, such as a link to another view of the trace. */
+    readonly actions: readonly HTMLElement[];
+}
+
+/**
+ * The trace viewer, below a header that holds the trace's summary and controls.
+ * The viewer is the same custom element that NekoTrace's web app uses.
+ */
+export class TraceDisplay {
+
+    private readonly host: TraceDisplayHost;
+    private readonly container: HTMLElement;
+
+    private readonly themeElement = document.createElement("style");
+    private readonly summary = document.createElement("dl");
+    private readonly message = document.createElement("div");
+    private readonly viewElement = document.createElement(ELEMENT_NAME) as TraceViewElement;
+
+    private readonly pathname = location.pathname;
+
+    private theme?: GrafanaTheme;
+    private loading?: AbortController;
+    private isDisposed = false;
+
+    public constructor(container: HTMLElement, host: TraceDisplayHost) {
+        this.container = container;
+        this.host = host;
+
+        this.message.className = "nekotrace-message";
+        this.message.setAttribute("role", "status");
+
+        const header = document.createElement("header");
+        header.className = "nekotrace-header";
+        header.append(this.summary, this.createDefaultViewControl(), ...host.actions);
+
+        container.append(this.themeElement, header, this.message, this.viewElement);
+
+        window.addEventListener("locationchange", this.window_locationchange);
+    }
+
+    public setTheme(theme: GrafanaTheme) {
+        if (theme === this.theme) {
+            return;
+        }
+
+        this.theme = theme;
+        this.themeElement.textContent = buildThemeStyles(theme);
+
+        this.viewElement.reloadStyle();
+
+        // The canvas can't draw with a web font until the font has loaded.
+        void document.fonts.load("14px " + theme.typography.fontFamilyMonospace).then(() => {
+            if (!this.isDisposed) {
+                this.viewElement.reloadStyle();
+            }
+        });
+    }
+
+    public dispose() {
+        this.isDisposed = true;
+        this.loading?.abort();
+
+        window.removeEventListener("locationchange", this.window_locationchange);
+
+        this.container.replaceChildren();
+    }
+
+    /** Loads and shows a trace. The result is the name of the trace's root span, or undefined when there is no trace to show. */
+    public async load(traceId: string, dataSourceUid: string | undefined): Promise<string | undefined> {
+        this.loading?.abort();
+
+        const loading = this.loading = new AbortController();
+
+        this.showMessage("Loading trace\u2026");
+
+        try {
+            const { runtime, data } = this.host;
+
+            if (dataSourceUid === undefined) {
+                throw new Error("Grafana has no Tempo data source.");
+            }
+
+            const keptSpans = findKeptSpans(dataSourceUid, traceId);
+
+            if (keptSpans !== undefined) {
+                return this.show(keptSpans);
+            }
+
+            const dataSource = await runtime.getDataSourceSrv().get(dataSourceUid);
+            const spans = await fetchSpans(dataSource, traceId, data.getDefaultTimeRange(), loading.signal);
+
+            if (spans.length === 0) {
+                this.showMessage(`${dataSource.name} has no trace with the id ${traceId}.`);
+                return undefined;
+            }
+
+            return this.show(spans);
+        } catch (error) {
+            if (!loading.signal.aborted) {
+                // Grafana's request errors aren't Error instances.
+                const { message, data } = error as { message?: string; data?: { message?: string } };
+
+                this.showMessage(`Couldn't load the trace. ${data?.message ?? message ?? ""}`);
+            }
+
+            return undefined;
+        }
+    }
+
+    /** Shows a trace's spans. The result is the name of the trace's root span, or undefined when no root span is found. */
+    public show(spans: SpanData[]): string | undefined {
+        this.message.hidden = true;
+        this.viewElement.hidden = false;
+        this.viewElement.trace = { spans };
+        showTraceSummary(this.summary, spans);
+
+        const spanIds = new Set(spans.map(s => s.id));
+        const root = spans.find(s => s.parentSpanId === undefined)
+            ?? spans.find(s => !spanIds.has(s.parentSpanId!));
+
+        return root?.name;
+    }
+
+    public showMessage(text: string) {
+        this.message.textContent = text;
+        this.message.hidden = false;
+        this.viewElement.hidden = true;
+        showTraceSummary(this.summary, []);
+    }
+
+    private readonly window_locationchange = () => {
+        // When Grafana navigates, this event arrives before Grafana has recorded the new location.
+        // The microtask runs after Grafana has recorded it.
+        queueMicrotask(() => {
+            if (!this.isDisposed) {
+                this.reportUrl();
+            }
+        });
+    };
+
+    /**
+     * Tells Grafana about a URL change that the viewer made.
+     * The viewer writes the URL itself, so otherwise Grafana would build links from an old URL.
+     */
+    private reportUrl() {
+        const { locationService, config } = this.host.runtime;
+        const known = locationService.getLocation();
+
+        if (
+            location.pathname !== this.pathname
+            || location.pathname + location.search === config.appSubUrl + known.pathname + known.search
+        ) {
+            return;
+        }
+
+        locationService.replace(location.pathname.substring(config.appSubUrl.length) + location.search + location.hash);
+    }
+
+    private createDefaultViewControl(): HTMLElement {
+        const label = document.createElement("label");
+        label.title = "When this is on, Grafana shows traces in NekoTrace's viewer.";
+
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = isDefaultView();
+        input.addEventListener("change", () => setIsDefaultView(input.checked));
+
+        label.append(input, "Use NekoTrace by default");
+
+        return label;
+    }
+}

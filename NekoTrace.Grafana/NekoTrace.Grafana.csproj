@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+      A Grafana app plugin, with no .NET code.
+      The plugin is a project so that building the solution compiles its TypeScript.
+      The build writes the finished plugin to dist/, which is the folder that Grafana loads.
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <EnableDefaultItems>false</EnableDefaultItems>
+        <!-- Set here as well as in tsconfig.json, because the MSBuild default overrides it. -->
+        <TypeScriptTarget>ESNext</TypeScriptTarget>
+        <PluginDir>$(MSBuildProjectDirectory)/dist/</PluginDir>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Content Include="tsconfig.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+        <None Include="plugin.json;styles.css;img/**;provisioning/**;scripts/**;Dockerfile" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.TypeScript.MSBuild">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+    <Target Name="AssemblePlugin" AfterTargets="Build">
+        <ItemGroup>
+            <PluginScript Include="obj/js/**" />
+            <PluginImage Include="img/**" />
+        </ItemGroup>
+
+        <PropertyGroup>
+            <!--
+              The plugin's version, which is part of the URL of each script.
+              The version includes the commit, because otherwise a browser could mix cached scripts from two builds of the same version.
+            -->
+            <PluginVersion>$(Version)</PluginVersion>
+            <PluginVersion Condition="'$(SourceRevisionId)' != ''">$(Version)+$(SourceRevisionId)</PluginVersion>
+            <PluginManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/plugin.json').Replace('%VERSION%', '$(PluginVersion)').Replace('%TODAY%', '$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd"))'))</PluginManifest>
+        </PropertyGroup>
+
+        <RemoveDir Directories="$(PluginDir)" />
+
+        <WriteLinesToFile File="$(PluginDir)plugin.json" Lines="$([MSBuild]::Escape($(PluginManifest)))" Overwrite="true" />
+        <Copy SourceFiles="obj/js/NekoTrace.Grafana/scripts/module.js" DestinationFolder="$(PluginDir)" />
+        <Copy SourceFiles="@(PluginImage)" DestinationFolder="$(PluginDir)img/%(RecursiveDir)" />
+
+        <!--
+          module.ts loads these files from a folder named after the version.
+          The scripts keep their folder structure, because they import each other by relative path.
+        -->
+        <Copy SourceFiles="@(PluginScript)" DestinationFolder="$(PluginDir)$(PluginVersion)/%(RecursiveDir)" />
+        <Copy SourceFiles="styles.css" DestinationFolder="$(PluginDir)$(PluginVersion)" />
+    </Target>
+
+</Project>

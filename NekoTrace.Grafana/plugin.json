@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "NekoTrace",
+  "id": "nekotrace-app",
+  "preload": true,
+  "info": {
+    "description": "NekoTrace's trace viewer, for traces stored in Tempo.",
+    "author": {
+      "name": "Colin Bradley",
+      "url": "https://github.com/ColinBradley/NekoTrace"
+    },
+    "keywords": [ "tracing", "flame graph" ],
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "links": [
+      {
+        "name": "GitHub",
+        "url": "https://github.com/ColinBradley/NekoTrace"
+      }
+    ],
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "dependencies": {
+    "grafanaDependency": ">=13.0.0",
+    "plugins": []
+  },
+  "extensions": {
+    "addedComponents": [
+      {
+        "targets": [ "grafana/traceview/header/actions" ],
+        "title": "Open in NekoTrace",
+        "description": "Shows the trace in NekoTrace's trace viewer"
+      }
+    ]
+  }
+}
