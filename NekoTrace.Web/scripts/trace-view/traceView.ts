@@ -458,6 +458,7 @@ export class TraceRenderer {
         this.updateSpanColors();
 
         this.applySelectedSpanId(this.pendingSelectedSpanId);
+        this.setHotSpan();
 
         this.render();
     }
@@ -1045,6 +1046,7 @@ export class TraceRenderer {
 
         if (this.resizeCanvas()) {
             this.updateSpanLocations();
+            this.setHotSpan();
         }
 
         this.render();
@@ -1102,6 +1104,7 @@ export class TraceRenderer {
 
         if (!isArrangeNeeded) {
             if (isRenderNeeded) {
+                this.setHotSpan();
                 this.render();
             }
 
@@ -1114,6 +1117,7 @@ export class TraceRenderer {
 
         this.arrangeSpans();
         this.updateSpanLocations();
+        this.setHotSpan();
         this.render();
     }
 
@@ -1184,6 +1188,7 @@ export class TraceRenderer {
 
     /**
      * Sets what is hot from what is under the pointer: a scroll bar, the minimap or a span.
+     * Call this after anything that can move them, because the pointer may not move afterwards.
      * The scroll bars and the minimap are drawn over the spans,
      * so no span is hot while a scroll bar or the minimap is hot.
      * No span is hot while the pointer is off the canvas either.
