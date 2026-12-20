@@ -55,6 +55,8 @@ neko-trace-view {
     --neko-trace-hover-text-color: #FFF;
     --neko-trace-zoom-selection-shade-color: light-dark(#0004, #0009);
     --neko-trace-zoom-selection-border-color: light-dark(#000C, #FFFC);
+    --neko-trace-scroll-bar-color: light-dark(#0006, #FFF6);
+    --neko-trace-scroll-bar-hot-color: light-dark(#000B, #FFFB);
 
     /* One colour per distinct value of the attribute named by data-span-color-selector, in order. */
     --neko-trace-span-colors:
@@ -135,6 +137,10 @@ neko-trace-view .trace-view-canvas {
 
     neko-trace-view .trace-view-canvas.panning {
         cursor: grabbing;
+    }
+
+    neko-trace-view .trace-view-canvas.scroll-bar-hot {
+        cursor: default;
     }
 
     neko-trace-view .trace-view-canvas.zoom-selecting {
