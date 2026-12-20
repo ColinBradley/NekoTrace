@@ -13,6 +13,18 @@
         padding-inline-start: 2ch;
     }
 
+hint-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 1.3em;
+    height: 1.3em;
+    vertical-align: middle;
+    font-size: .85em;
+    line-height: 1;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+}
+
 hint:hover > hint-content {
     display: block;
 }
