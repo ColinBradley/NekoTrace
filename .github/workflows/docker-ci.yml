@@ -9,16 +9,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           lfs: true
 
-      - uses: docker/login-action@v4.6.0
+      - uses: docker/login-action@v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PAT }}
 
-      - uses: docker/build-push-action@v7.3.0
+      - uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ./Dockerfile
@@ -27,7 +27,7 @@ jobs:
             colinbradley/nekotrace:${{ github.sha }}
             colinbradley/nekotrace:dev
 
-      - uses: docker/build-push-action@v7.3.0
+      - uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ./NekoTrace.Grafana/Dockerfile
