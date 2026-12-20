@@ -52,6 +52,9 @@ export async function fetchSpans(
     timeRange: object,
     signal: AbortSignal
 ): Promise<SpanData[]> {
+    // An already aborted signal raises no abort event, so runQuery wouldn't notice it.
+    signal.throwIfAborted();
+
     const response = await runQuery(
         dataSource,
         {

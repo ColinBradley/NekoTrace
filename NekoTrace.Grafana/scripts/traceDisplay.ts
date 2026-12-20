@@ -79,7 +79,11 @@ export class TraceDisplay {
         this.container.replaceChildren();
     }
 
-    /** Loads and shows a trace. The result is the name of the trace's root span, or undefined when there is no trace to show. */
+    /**
+     * Loads and shows a trace.
+     * The result is the name of the trace's root span, or undefined when there is no trace to show.
+     * A later call, or a call to dispose, cancels the load.
+     */
     public async load(traceId: string, dataSourceUid: string | undefined): Promise<string | undefined> {
         this.loading?.abort();
 
@@ -103,6 +107,8 @@ export class TraceDisplay {
             const dataSource = await runtime.getDataSourceSrv().get(dataSourceUid);
             const spans = await fetchSpans(dataSource, traceId, data.getDefaultTimeRange(), loading.signal);
 
+            loading.signal.throwIfAborted();
+
             if (spans.length === 0) {
                 this.showMessage(`${dataSource.name} has no trace with the id ${traceId}.`);
                 return undefined;
@@ -121,7 +127,10 @@ export class TraceDisplay {
         }
     }
 
-    /** Shows a trace's spans. The result is the name of the trace's root span, or undefined when no root span is found. */
+    /**
+     * Shows a trace's spans.
+     * The result is the name of the trace's root span, or undefined when no root span is found.
+     */
     public show(spans: SpanData[]): string | undefined {
         this.message.hidden = true;
         this.viewElement.hidden = false;
