@@ -7,6 +7,10 @@ on:
     branches: ["main"]
   pull_request:
 
+# Nothing here uses the GitHub token beyond checkout; Docker Hub has its own credentials.
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
