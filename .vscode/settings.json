@@ -1,0 +1,9 @@
+{
+    "files.exclude": {
+        ".claude/worktrees": true
+    },
+    "files.watcherExclude": {
+        ".claude/worktrees/**": true
+    },
+    "dotnet.defaultSolution": "NekoTrace.slnx"
+}
