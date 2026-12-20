@@ -6,11 +6,12 @@ using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
 
 /// <summary>
-/// A fixed size report on one trace, whatever the trace's size. The first thing a caller should ask for.
+/// A fixed size report on one trace, whatever the trace's size.
+/// It is the first view a caller should ask for.
 /// </summary>
 /// <remarks>
-/// This deliberately carries only what is unusual — no routine spans, no attribute dumps — because its job is
-/// to let a reader decide which of the other views to ask for next.
+/// The summary carries only what is unusual, with no routine spans and no attribute dumps.
+/// Its job is to help a reader decide which of the other views to ask for next.
 /// </remarks>
 internal sealed record TraceSummary
 {
@@ -40,15 +41,19 @@ internal sealed record TraceSummary
     public required int ErrorSpanCount { get; init; }
 
     /// <summary>
-    /// Spans carrying an exception event but not marked as failed. Recorded and handled, in other words —
-    /// invisible to every error count, and regularly the thing that explains a slow trace with no errors in it.
+    /// The number of spans that carry an exception event but are not marked as failed.
+    /// These exceptions were recorded and handled, so no error count includes them.
+    /// They often explain a slow trace that has no errors.
     /// </summary>
     public required int HandledExceptionCount { get; init; }
 
-    /// <summary>Errors folded by what went wrong, so a wall of identical 404s is one line.</summary>
+    /// <summary>Error spans grouped by what went wrong, so that many identical 404s become one entry.</summary>
     public required ImmutableArray<ErrorClass> ErrorClasses { get; init; }
 
-    /// <summary>Whole spans, attributes and events included. Spread across <see cref="ErrorClasses"/>.</summary>
+    /// <summary>
+    /// Error spans to show in full, with their attributes and events.
+    /// The samples are taken from each of the <see cref="ErrorClasses"/> in turn.
+    /// </summary>
     public required ImmutableArray<SpanData> ErrorSamples { get; init; }
 
     public required ImmutableArray<NameCost> TimeByName { get; init; }
@@ -191,8 +196,8 @@ internal sealed record TraceSummary
                     SelfMs = selfMs,
                     ErrorCount = errorCount,
                     SlowestSpanId = slowest.Span.Id,
-                    // Against the trace's wall clock rather than the summed duration of every span, which in
-                    // a parallel trace runs to many times the time that actually elapsed.
+                    // A share of the trace's wall clock time, not of the summed durations of every span.
+                    // In a parallel trace, the summed durations can be many times the time that elapsed.
                     SelfPercent = traceDurationMs > 0 ? 100 * selfMs / traceDurationMs : 0,
                 }
             );
@@ -202,11 +207,10 @@ internal sealed record TraceSummary
     }
 
     /// <summary>
-    /// An exception attribute from wherever the SDK put it. The OpenTelemetry convention is a span event
-    /// named <c>exception</c> carrying <c>exception.type</c>, <c>exception.message</c> and
-    /// <c>exception.stacktrace</c>, but plenty of instrumentation writes them as span attributes instead —
-    /// including whatever produced the traces in <c>TestTraces/</c>. Classifying on only one of the two
-    /// misses every error raised by the other.
+    /// Reads an attribute such as <c>exception.type</c> from the span's <c>exception</c> events,
+    /// which is where the OpenTelemetry convention puts it.
+    /// Returns the first non-empty value, or null when no exception event has one.
+    /// Exception attributes set on the span itself are not read.
     /// </summary>
     private static string? TryGetExceptionAttribute(SpanData span, string key)
     {
@@ -234,9 +238,9 @@ internal sealed record TraceSummary
         ];
 
     /// <summary>
-    /// Folds errors by what actually went wrong. Without this a trace where one endpoint 404s four thousand
-    /// times spends the whole error budget saying so — and ASP.NET reports plenty of ordinary 4xx responses
-    /// as errors, so that is the common case rather than the odd one.
+    /// Groups error spans by span name, error type and HTTP status code.
+    /// Without grouping, one endpoint that fails thousands of times would fill every error sample.
+    /// ASP.NET reports many ordinary 4xx responses as errors, so that case is common.
     /// </summary>
     private static ImmutableArray<ErrorClass> ClassifyErrors(List<SpanData> errorSpans)
     {
@@ -279,8 +283,9 @@ internal sealed record TraceSummary
     }
 
     /// <summary>
-    /// Fills the sample budget a class at a time rather than a span at a time, so that ten slots show ten
-    /// different problems instead of ten copies of the loudest one.
+    /// Takes up to <paramref name="limit"/> error samples, one from each class in turn.
+    /// Taking a class at a time means ten samples show ten different problems,
+    /// not ten copies of the most frequent one.
     /// </summary>
     private static ImmutableArray<SpanData> TakeErrorSamples(
         ImmutableArray<ErrorClass> classes,
@@ -319,9 +324,7 @@ internal sealed record TraceSummary
     }
 
     /// <summary>
-    /// Names appearing twice on one root to leaf path. Worth stating once: the 230k span trace in
-    /// <c>TestTraces/</c> repeats a four name cycle down 25 levels, and a reader who is not told will
-    /// re-derive it from the profile's paths instead.
+    /// Finds the names that appear more than once on a single root to leaf path.
     /// </summary>
     private static ImmutableArray<string> FindRecursiveNames(SpanTree tree)
     {
@@ -349,8 +352,8 @@ internal sealed record TraceSummary
     }
 
     /// <summary>
-    /// The complement of the union of every span's interval, within the trace's own window. Frequently the
-    /// answer on its own: time nothing was recorded for is time the trace cannot account for.
+    /// Finds the stretches within the trace's window that no span covers.
+    /// Returns at most <paramref name="limit"/> gaps of at least <paramref name="minimumMs"/>, longest first.
     /// </summary>
     private static ImmutableArray<DeadTime> FindDeadTime(
         IEnumerable<SpanData> spans,

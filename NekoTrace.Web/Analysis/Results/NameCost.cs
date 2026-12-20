@@ -8,15 +8,18 @@ internal sealed record NameCost
     public required DurationStatistics Durations { get; init; }
 
     /// <summary>
-    /// The same spread over self time rather than total duration. What outliers are judged on: a span that
-    /// merely <em>contains</em> a slow one is not itself slow, and in a recursive trace the outermost instance
-    /// of a name always looks like a thousandfold outlier when measured on duration.
+    /// The same statistics over self time instead of total duration.
+    /// Outliers are judged on these, because a span that only <em>contains</em> a slow span is not slow itself.
+    /// On total duration, the outermost instance of a name in a recursive trace would always look like a huge outlier.
     /// </summary>
     public required DurationStatistics SelfDurations { get; init; }
 
     public required double SelfMs { get; init; }
 
-    /// <summary>Self time against the trace's wall clock, so parallel work does not add up past 100%.</summary>
+    /// <summary>
+    /// <see cref="SelfMs"/> as a percentage of the trace's duration.
+    /// Spans with this name that run in parallel can take it past 100%.
+    /// </summary>
     public required double SelfPercent { get; init; }
 
     public required int ErrorCount { get; init; }

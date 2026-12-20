@@ -4,8 +4,9 @@ using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
 
 /// <summary>
-/// A span in its place in the trace's tree. Built by <see cref="SpanTree"/> and mutated only while that is
-/// building; treat one as immutable once you have hold of a <see cref="SpanTree"/>.
+/// A span in its place in the trace's tree.
+/// Only <see cref="SpanTree"/> sets a node's properties, while it builds the tree.
+/// Treat a node as immutable once you hold the <see cref="SpanTree"/>.
 /// </summary>
 internal sealed class SpanNode
 {
@@ -25,16 +26,16 @@ internal sealed class SpanNode
     public int Depth { get; internal set; }
 
     /// <summary>
-    /// Duration minus the union of the child intervals — not minus their sum. These traces are heavily
-    /// asynchronous, so children routinely overlap each other, and subtracting the sum takes most spans
-    /// in <c>TestTraces/</c> below zero.
+    /// The span's duration minus the union of its child intervals, not minus their sum.
+    /// Children often overlap each other in an asynchronous trace,
+    /// so subtracting the sum would take many spans below zero.
     /// </summary>
     public double SelfTimeMs { get; internal set; }
 
     /// <summary>
-    /// True when the span named a parent that never arrived, which makes it a forest top despite having a
-    /// parent id. The 230k span trace in <c>TestTraces/</c> has 4,043 of these, so this is the normal case
-    /// for a partially collected trace rather than a corruption.
+    /// True when the span named a parent that never arrived.
+    /// An orphan is a forest top even though it has a parent id.
+    /// Orphans are normal in a partially collected trace, and do not mean the data is corrupt.
     /// </summary>
     public bool IsOrphan { get; internal set; }
 

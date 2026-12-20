@@ -6,12 +6,12 @@ using System.Collections.Immutable;
 using System.Text;
 
 /// <summary>
-/// The default rendering: an indented text tree, one line per node.
+/// Renders views as text, which is the default rendering.
+/// Trees are indented, with one line per node.
 /// </summary>
 /// <remarks>
-/// Text rather than JSON because nested JSON costs roughly two to three times the tokens for the same
-/// structure, and structure is most of what these views are. The JSON rendering is there for callers that
-/// want to post-process locally.
+/// Text is the default because it takes far fewer tokens than nested JSON for the same structure.
+/// Callers that want to process the output themselves can ask for JSON or for <see cref="FlatFormatter"/>'s rendering.
 /// </remarks>
 internal static class TextFormatter
 {
@@ -69,7 +69,7 @@ internal static class TextFormatter
 
         text.AppendLine("# total self n=spans  name       (total and self are summed over the merged spans)");
 
-        // Explicit stack, like everything else that walks one of these: depth is whatever was collected.
+        // An explicit stack rather than recursion, because a trace can be any depth and recursion could overflow.
         var stack = new Stack<(ProfileNode Node, int Depth)>();
 
         for (var index = roots.Length - 1; index >= 0; index--)
@@ -167,11 +167,14 @@ internal static class TextFormatter
         return text.ToString();
     }
 
-    /// <summary>One span with everything on it. Used for the error samples and the single span endpoint.</summary>
+    /// <summary>
+    /// Renders one span in full, with its attributes and events.
+    /// It is used for the error samples in the trace summary and for the single span endpoint.
+    /// </summary>
     /// <param name="hoisted">
-    /// When given, the attributes it holds are skipped — the summary already lists them once as the block
-    /// every span shares, and repeating them under each error sample is the duplication this whole thing
-    /// exists to remove. Null renders every attribute, which is what the single span endpoint wants.
+    /// When given, the attributes in its <see cref="AttributeSummary.Common"/> block are left out,
+    /// because the trace summary already lists them once.
+    /// Null renders every attribute, for the single span endpoint.
     /// </param>
     public static string SpanDetail(SpanData span, AttributeSummary? hoisted = null)
     {
@@ -406,7 +409,7 @@ internal static class TextFormatter
 
         text.AppendLine();
 
-        // The merged subtree, indented under the group, so a collapsed branch still shows what it contained.
+        // Prints the merged subtree indented under the group, so a collapsed branch still shows what it contained.
         var stack = new Stack<(ProfileNode Node, int Depth)>();
 
         for (var index = merged.Children.Length - 1; index >= 0; index--)
@@ -418,8 +421,8 @@ internal static class TextFormatter
         {
             var (node, depth) = stack.Pop();
 
-            // Offset by the group's own depth as well as the depth within it, or a merged subtree renders
-            // flush against whatever contained the group and reads as its sibling.
+            // The indent adds the group's own depth to the depth within the group.
+            // Otherwise the merged subtree would not sit under the group and would read as its sibling.
             Indent(text, baseDepth + depth);
 
             text.Append('×').Append(Units.Count(node.Count)).Append(' ').Append(node.Name)
@@ -505,12 +508,12 @@ internal static class TextFormatter
     }
 
     /// <summary>
-    /// The varying attributes of one span, appended to the line it belongs to as space separated pairs.
+    /// Appends one span's varying attributes to the span's line, as space separated <c>key=value</c> pairs.
     /// </summary>
     /// <remarks>
-    /// Shared by the tree and the span search so the two cannot disagree about which keys a span shows. The
-    /// hoisted ones are already gone by here — <paramref name="attributes"/> decides that — and
-    /// <paramref name="selector"/> takes out the ones that vary but say nothing.
+    /// The tree and the span search both use this method, so they agree on which keys a span shows.
+    /// Keys that <paramref name="attributes"/> hoisted are left out.
+    /// <paramref name="selector"/> then drops the keys it excludes.
     /// </remarks>
     public static void AppendAttributes(
         StringBuilder text,
@@ -535,13 +538,13 @@ internal static class TextFormatter
     }
 
     /// <summary>
-    /// The block every span in a response agrees on, printed once.
+    /// Prints the attributes that every match of a span search shares, once, above the matches.
     /// </summary>
     /// <remarks>
-    /// The tree does without this because whoever is reading a tree read the summary first, and the summary
-    /// carries the block. A span search has no such companion — it can span traces, so no one summary covers
-    /// it — and a reader who did not know that <c>service.name</c> was identical on all of them would go
-    /// looking for it span by span.
+    /// The tree has no such block, because a reader of a tree reads the trace summary first and the summary has it.
+    /// A span search can cover several traces, so no one trace summary covers it.
+    /// Without the block, a reader would have to check span by span whether a key such as
+    /// <c>service.name</c> is the same on all of them.
     /// </remarks>
     public static void AppendCommonAttributes(
         StringBuilder text,
@@ -571,7 +574,9 @@ internal static class TextFormatter
         }
     }
 
-    /// <param name="selector">Null when attributes were switched off outright, which explains itself.</param>
+    /// <param name="selector">
+    /// Null when attributes are switched off, so no note about left out attributes is needed.
+    /// </param>
     private static void AppendTreeFooter(
         StringBuilder text,
         TreeViewResult result,
@@ -608,8 +613,8 @@ internal static class TextFormatter
     }
 
     /// <summary>
-    /// Percentiles only once there are enough samples for them to mean anything — below that the spread is
-    /// just min and max wearing a hat.
+    /// Appends p50, p95 and max, but only when there are at least <paramref name="minimumSamples"/> durations.
+    /// With fewer samples, the percentiles say little more than the minimum and maximum.
     /// </summary>
     private static void AppendSpread(StringBuilder text, DurationStatistics durations, int minimumSamples)
     {

@@ -45,7 +45,7 @@ internal static class GlobalOptions
             Recursive = true,
         };
 
-    /// <summary>Puts the three on a root command. Called once, by <see cref="NekoTraceCli"/>.</summary>
+    /// <summary>Adds the global options, and their validation, to the root command.</summary>
     public static void AddTo(RootCommand root)
     {
         File.AcceptExistingOnly();

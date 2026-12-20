@@ -1,12 +1,12 @@
 namespace NekoTrace.Cli;
 
 /// <summary>
-/// A failure with a message already written for the person reading it, and the exit code to leave behind.
+/// A failure whose message is ready to show the user, with the exit code the process should return.
 /// </summary>
 /// <remarks>
-/// Thrown rather than returned so that the checks can sit where the knowledge is — the option that could not
-/// be parsed, the upload that came back 413 — instead of every one of them threading a result back up through
-/// a command action that has nothing to add to it. <see cref="NekoTraceCli"/> catches them in one place.
+/// <see cref="CommandExtensions.SetSessionAction"/> catches it.
+/// The message goes to standard error, and the command returns <see cref="ExitCode"/>.
+/// The constructors that take no exit code use <see cref="ExitCodes.REFUSED"/>.
 /// </remarks>
 internal sealed class CliException : Exception
 {

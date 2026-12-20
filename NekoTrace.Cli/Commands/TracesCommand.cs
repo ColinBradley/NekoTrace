@@ -88,10 +88,10 @@ internal static class TracesCommand
         command.SetSessionAction((parseResult, session, cancellationToken) =>
             session.WriteAsync(
                 "api/traces",
-                // The keys are TraceFilter's own, which is what lets a URL copied out of the UI's address bar
-                // mean the same thing here. The option names are the ones the MCP tools use, because those
-                // say what the filter does rather than what the field is called: StartTime and EndTime both
-                // bound the trace's start, and the old names invite exactly the wrong reading.
+                // The keys are TraceFilter's property names, because the endpoint reads them with TraceFilter.Parse.
+                // The option names are the MCP tool's parameter names, which say what each filter does.
+                // StartTime and EndTime both bound when the trace started,
+                // so their options are --started-after and --started-before.
                 new Query()
                     .Add("HasError", parseResult.GetValue(hasError))
                     .Add("SpansMinimum", parseResult.GetValue(minSpans))

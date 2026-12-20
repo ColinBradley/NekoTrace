@@ -6,13 +6,13 @@ using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
 
 /// <summary>
-/// The parent/child structure of a trace, which nothing in <c>Repositories/</c> holds — spans arrive flat and
-/// keep only their parent's id.
+/// The parent/child structure of a trace.
+/// Nothing in <c>Repositories/</c> holds this structure, because spans arrive flat and keep only their parent's id.
 /// </summary>
 /// <remarks>
-/// Everything here walks with an explicit stack rather than recursion. Depth is a property of whatever was
-/// collected, not of anything NekoTrace controls, so a pathological trace must not be able to overflow the
-/// stack of a request thread.
+/// Every walk here uses an explicit stack, not recursion.
+/// The depth of a trace is whatever was collected,
+/// so recursion could let a deeply nested trace overflow the stack of a request thread.
 /// </remarks>
 internal sealed class SpanTree
 {
@@ -33,16 +33,19 @@ internal sealed class SpanTree
         this.MaxDepth = maxDepth;
     }
 
-    /// <summary>Forest tops, chronological. More than one is normal — see <see cref="OrphanCount"/>.</summary>
+    /// <summary>
+    /// The forest tops, earliest start first.
+    /// A trace often has more than one, because every orphan is a forest top (see <see cref="OrphanCount"/>).
+    /// </summary>
     public ImmutableArray<SpanNode> Roots { get; }
 
-    /// <summary>Spans that named a parent which never arrived.</summary>
+    /// <summary>The number of spans that named a parent which never arrived.</summary>
     public int OrphanCount { get; }
 
     /// <summary>
-    /// Spans that were only reachable from themselves. Always zero for data an SDK produced; non-zero means
-    /// a hand-edited or corrupted file, and the spans in question were promoted to forest tops to keep the
-    /// walk finite rather than dropped.
+    /// The number of spans promoted to forest tops because a parent cycle left them unreachable.
+    /// SDKs never produce a parent cycle, so a non-zero count means a hand-edited or corrupted file.
+    /// Promoting these spans keeps every walk of the tree finite without dropping any span.
     /// </summary>
     public int CycleCount { get; }
 
@@ -59,8 +62,8 @@ internal sealed class SpanTree
         var nodesById = ImmutableDictionary.CreateBuilder<string, SpanNode>(StringComparer.Ordinal);
         foreach (var span in spans)
         {
-            // TraceItem already refuses a span id it holds, but this also serves files and test fixtures.
-            // First one wins, matching AddSpanCore.
+            // A repeated span id keeps the first span, the same as TraceItem.AddSpanCore.
+            // TraceItem already drops repeats, but spans from files and test fixtures can still repeat an id.
             if (!nodesById.ContainsKey(span.Id))
             {
                 nodesById.Add(span.Id, new SpanNode(span));
@@ -115,11 +118,12 @@ internal sealed class SpanTree
     }
 
     /// <summary>
-    /// Depth first from every forest top, chronological within each level. The order a tree view renders in.
+    /// Enumerates every node depth first from each forest top, with siblings in start order.
+    /// This is the order in which a tree view renders.
     /// </summary>
     public IEnumerable<SpanNode> EnumerateDepthFirst() => EnumerateDepthFirst(this.Roots);
 
-    /// <summary>Depth first from <paramref name="from"/> inclusive.</summary>
+    /// <summary>Enumerates <paramref name="from"/> and all of its descendants, depth first.</summary>
     public static IEnumerable<SpanNode> EnumerateDepthFirst(SpanNode from) => EnumerateDepthFirst([from]);
 
     private static IEnumerable<SpanNode> EnumerateDepthFirst(ImmutableArray<SpanNode> from)
@@ -146,9 +150,12 @@ internal sealed class SpanTree
     }
 
     /// <summary>
-    /// Walks from the forest tops setting <see cref="SpanNode.Depth"/> and <see cref="SpanNode.SelfTimeMs"/>,
-    /// then promotes anything it could not reach. Unreachable nodes are exactly those in a parent cycle, which
-    /// no SDK produces but a hand-edited file can, and which would otherwise make every later walk run forever.
+    /// Sets <see cref="SpanNode.Depth"/> and <see cref="SpanNode.SelfTimeMs"/> on every node,
+    /// walking from the forest tops.
+    /// A node that the walk cannot reach is in or below a parent cycle.
+    /// Each such node is detached from its parent and promoted to a forest top,
+    /// because otherwise every later walk of the tree would run forever.
+    /// SDKs never produce a parent cycle, but a hand-edited file can contain one.
     /// </summary>
     private static (int MaxDepth, int CycleCount) AssignDepths(
         List<SpanNode> roots,
@@ -162,13 +169,14 @@ internal sealed class SpanTree
         var cycleCount = 0;
         var nextRootIndex = 0;
 
-        // Only ever moves forward: visited never shrinks, so a node this has already stepped over stays
-        // visited, which keeps the search for stranded nodes linear however many cycles there turn out to be.
+        // The scan for stranded nodes only moves forward, which keeps it linear however many cycles there are.
+        // A node the scan has passed stays visited, because nothing is ever removed from visited.
         var scanIndex = 0;
 
         while (true)
         {
-            // Promoting a stranded node appends to roots, so this picks up where it left off each time round.
+            // Promoting a stranded node appends it to roots,
+            // so each pass of this loop resumes at the first root that has not been walked yet.
             for (; nextRootIndex < roots.Count; nextRootIndex++)
             {
                 stack.Push(roots[nextRootIndex]);
@@ -177,8 +185,8 @@ internal sealed class SpanTree
                 {
                     var node = stack.Pop();
 
-                    // Guards the traversal itself, not just the assignment below: a node in a cycle must
-                    // never be expanded twice or this walk does not terminate.
+                    // The visited check guards the traversal, not just the assignment below.
+                    // A node in a cycle must never be expanded twice, otherwise this walk never ends.
                     if (!visited.Add(node.Span.Id))
                     {
                         continue;
@@ -212,8 +220,8 @@ internal sealed class SpanTree
             var stranded = allNodes[scanIndex];
             cycleCount++;
 
-            // Severing the child link as well as the parent one is what actually breaks the cycle. Clearing
-            // only Parent would leave the ring intact in the child lists, and every later walk would circle it.
+            // The stranded node is removed from its former parent's children as well as losing its Parent.
+            // Walks follow the child lists, so clearing only Parent would leave the cycle in place.
             if (stranded.Parent is { } formerParent)
             {
                 formerParent.Children = formerParent.Children.Remove(stranded);
@@ -226,10 +234,10 @@ internal sealed class SpanTree
     }
 
     /// <summary>
-    /// Duration minus the union of the child intervals, each clamped to the parent's own window. The clamp
-    /// matters because clocks differ between services, so a child can legitimately be recorded as starting
-    /// before its parent or ending after it, and an unclamped union then reports more covered time than the
-    /// parent ever ran for.
+    /// The node's duration minus the union of its child intervals.
+    /// Each child interval is clamped to the parent's own window first.
+    /// Clocks differ between services, so a child can be recorded as starting before its parent or ending after it.
+    /// Without the clamp, the union could cover more time than the parent ran for.
     /// </summary>
     private static double ComputeSelfTime(SpanNode node)
     {
@@ -267,8 +275,8 @@ internal sealed class SpanTree
     {
         var byStart = left.Span.StartTimeMs.CompareTo(right.Span.StartTimeMs);
 
-        // Ties are broken by id so that a tree renders the same way twice. Spans sharing a start time are
-        // common: plenty of SDKs stamp them from a clock with millisecond resolution.
+        // Ties are broken by id so that the same trace always renders in the same order.
+        // Equal start times are common, because many SDKs take timestamps from a clock with millisecond resolution.
         return byStart is not 0
             ? byStart
             : string.CompareOrdinal(left.Span.Id, right.Span.Id);

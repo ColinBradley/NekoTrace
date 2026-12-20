@@ -7,26 +7,29 @@ using System.Text;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 
 /// <summary>
-/// One line per span, tab separated, with the same field in the same place on every line.
+/// Renders views as tab separated rows, one per span, trace or call path.
+/// Each field is in the same column on every row.
 /// </summary>
 /// <remarks>
-/// The rendering for a caller that processes the output rather than reads it. <see cref="TextFormatter"/>
-/// carries structure in its indentation, which a <c>grep</c> destroys; here it is in columns instead, so
-/// <c>depth</c>, <c>parent</c> and <c>path</c> survive being filtered, sorted and counted.
+/// This rendering is for a caller that processes the output rather than reads it.
+/// <see cref="TextFormatter"/> shows structure through indentation, which <c>grep</c> loses.
+/// This rendering puts the structure in the <c>depth</c>, <c>parent</c> and <c>path</c> columns instead,
+/// so it survives filtering, sorting and counting.
 /// <para>
-/// Three rules the format keeps:
+/// The format keeps three rules:
 /// </para>
 /// <list type="bullet">
-/// <item>The same number of tab separated fields on every row, with the variable length part last and joined
-/// into one field, so <c>cut -f5</c> means one thing everywhere.</item>
-/// <item>Numbers are bare, invariant and in one unit named by the column, because the format exists to be
-/// sorted and <see cref="Units.Duration"/>'s per-value unit sorts wrongly.</item>
-/// <item>Anything that is not data is a comment line starting <c>#</c>, so <c>grep -v '^#'</c> leaves exactly
-/// the rows and nothing has to be dropped to keep the counts honest.</item>
+/// <item>Every row has the same number of tab separated fields.
+/// The variable length part comes last, joined into one field, so <c>cut -f5</c> means the same on every row.</item>
+/// <item>Numbers are bare and culture invariant, in one unit that the column name states.
+/// The format exists to be sorted, and <see cref="Units.Duration"/>'s per-value unit sorts wrongly.</item>
+/// <item>Every line that is not data is a comment line starting with <c>#</c>.
+/// So <c>grep -v '^#'</c> leaves exactly the rows, and counting them needs no other filtering.</item>
 /// </list>
 /// <para>
-/// Spans are never merged here whatever the caller asked for: a <c>×N</c> group is a summary, and one row per
-/// span is the promise the format makes. <c>TraceViews</c> builds the tree it renders with collapsing off.
+/// Spans are never merged into <c>×N</c> groups here, whatever the caller asked for,
+/// because the format promises one row per span.
+/// <c>TraceViews</c> builds the tree for this format with collapsing off.
 /// </para>
 /// </remarks>
 internal static class FlatFormatter
@@ -39,7 +42,7 @@ internal static class FlatFormatter
     private const int VALUE_LENGTH = 200;
     private const int EVENT_VALUE_LENGTH = 400;
 
-    /// <summary>Room for the deepest path in the profile — the 230,313 span trace reaches 25 levels.</summary>
+    /// <summary>The longest path field printed, set well above the length of any real call path.</summary>
     private const int PATH_LENGTH = 4000;
 
     public static string Tree(
@@ -101,10 +104,10 @@ internal static class FlatFormatter
                     break;
 
                 case TreeGroup group:
-                    // Unreachable through TraceViews, which turns collapsing off for this format. Printed as a
-                    // note rather than as a line if it ever is reached: the members are merged by then and
-                    // cannot be recovered, and a group rendered as a span would be read as one span that took
-                    // the whole group's time.
+                    // TraceViews turns collapsing off for this format, so no group should reach here.
+                    // A group that does is printed as a note rather than a row,
+                    // because its members are already merged and can't be listed.
+                    // A group printed as a row would read as one span that took the whole group's time.
                     text.Append("# ").Append(Units.Count(group.Merged.Count))
                         .Append(" spans named ").Append(group.Merged.Name)
                         .AppendLine(" were merged before this rendering and cannot be listed individually.");
@@ -122,19 +125,18 @@ internal static class FlatFormatter
     }
 
     /// <summary>
-    /// One line per merged call path, with the path in a column instead of in indentation.
+    /// Renders the profile as one row per merged call path, with the path in a column instead of in indentation.
     /// </summary>
     /// <remarks>
-    /// The profile is the other view whose structure lives in its leading whitespace, so it is the other one
-    /// a <c>grep</c> ruins: a matched line arrives naming a node with no way to tell what it hung off. Here
-    /// the path is spelled out, which also makes the thing the profile is for — finding the biggest self
-    /// time — a <c>sort -t$'\t' -k2 -rn</c> rather than a read.
+    /// A line that <c>grep</c> matches still shows the whole path that led to its node.
+    /// Finding the largest self time is a <c>sort -t$'\t' -k2 -rn</c>.
     /// <para>
-    /// Paths join on <c>;</c>, so <c>awk -F'\t' '{print $10, $1}'</c> is Brendan Gregg's collapsed-stack
-    /// format weighted by total time and feeds a flamegraph directly. Not <c>cut -f10,1</c>, which emits
-    /// fields in file order whatever order they are asked for, and so puts the weight first. A span name
-    /// containing a <c>;</c> would be ambiguous in that column; none in <c>TestTraces/</c> does, and the
-    /// alternatives collide worse — <c>/</c> appears in every Orleans grain name.
+    /// The names in a path are joined with <c>;</c>, as in Brendan Gregg's collapsed-stack format.
+    /// So <c>awk -F'\t' '{print $10, $1}'</c> prints stacks weighted by total time, ready for a flame graph.
+    /// <c>cut -f10,1</c> doesn't work for this,
+    /// because <c>cut</c> prints fields in file order and so puts the weight first.
+    /// A span name that contains <c>;</c> makes its path ambiguous.
+    /// <c>/</c> would be a worse separator, because it appears in every Orleans grain name.
     /// </para>
     /// </remarks>
     public static string Profile(ImmutableArray<ProfileRow> rows)
@@ -162,8 +164,8 @@ internal static class FlatFormatter
                 .Append(Units.Number(row.ErrorCount)).Append(FIELD)
                 .Append(Units.Number(row.DistinctChildShapes)).Append(FIELD)
                 .Append(Units.Number(row.Depth)).Append(FIELD)
-                // Not truncated: the path is the row's identity, and a shortened one makes two different
-                // nodes look like the same node.
+                // PATH_LENGTH is far above any real path, because the path identifies the row.
+                // A truncated path could make two different nodes look like the same node.
                 .AppendLine(Inline.Value(row.Path, PATH_LENGTH));
         }
 
@@ -192,8 +194,8 @@ internal static class FlatFormatter
             }
             else
             {
-                // A trace whose root span has not arrived yet. The text rendering says so in words; here it is
-                // the same empty field marker as everywhere else, since something is going to read the column.
+                // The root span has not arrived yet.
+                // The field gets the usual NONE marker rather than words, because a program reads this column.
                 text.Append(NONE);
             }
 
@@ -260,16 +262,17 @@ internal static class FlatFormatter
     }
 
     /// <summary>
-    /// The attributes every span in the trace agrees on, printed once, up front and in full.
+    /// Prints the attributes that every span in the set shares, once, in a comment line above the rows.
     /// </summary>
     /// <remarks>
-    /// Hoisting them is what the compaction rules are mostly made of, and the tree can leave it at that
-    /// because whoever is reading a tree read the summary first. Something grepping this cannot: a search for
-    /// <c>service.name=checkout</c> would come back empty across a trace where every single span carries it,
-    /// with nothing anywhere saying why. So they go in the header, in the same <c>key=value</c> shape as the
-    /// attributes field, which also makes them readable by the same thing that reads the rest.
+    /// These attributes are left off every row.
+    /// The text tree leaves them to the trace summary, which a reader sees first.
+    /// A caller that greps this output has no summary.
+    /// Without this line, a search for <c>service.name=checkout</c> would find nothing in a trace
+    /// where every span carries that attribute.
+    /// The line uses the same <c>key=value</c> shape as the attributes field, so the same parsing reads both.
     /// </remarks>
-    /// <param name="noun">What the set being described is — "spans" in a tree, "matches" in a search.</param>
+    /// <param name="noun">The word for the rows, such as "spans" in a tree or "matches" in a search.</param>
     private static void AppendCommonAttributes(
         StringBuilder text,
         AttributeSummary attributes,
@@ -336,12 +339,13 @@ internal static class FlatFormatter
     }
 
     /// <summary>
-    /// The parent id, or <c>orphan:</c> and it when the parent never arrived.
+    /// Appends the parent field, which holds the parent id.
+    /// When the parent never arrived, the field holds <c>orphan:</c> and the whole parent id.
     /// </summary>
     /// <remarks>
-    /// An orphan is rendered at depth 0 like a real root, so without the marker a partially collected trace
-    /// reads as one that genuinely has four thousand tops. The id is left whole for an orphan: shortening is
-    /// only unique among the spans that are here, and this one names a span that is not.
+    /// An orphan is rendered at depth 0 like a real root.
+    /// Without the marker, a partially collected trace would read as one with many top-level spans.
+    /// An orphan's parent id is left whole, because shortened ids are unique only among the spans that are present.
     /// </remarks>
     private static void AppendParent(StringBuilder text, SpanNode node, SpanIdShortener ids)
     {
@@ -377,8 +381,8 @@ internal static class FlatFormatter
     {
         var written = 0;
 
-        // Before the attributes rather than in a column of its own: it is set on a handful of spans in a
-        // trace, and a field that is empty on every line but those is a field worth not having.
+        // The status message goes first in the attributes field rather than in a column of its own,
+        // because few spans have one and the column would be empty on almost every row.
         if (!string.IsNullOrEmpty(span.StatusMessage))
         {
             AppendPair(text, ref written, "status.message", span.StatusMessage, VALUE_LENGTH);
@@ -406,10 +410,10 @@ internal static class FlatFormatter
                     continue;
                 }
 
-                // event.<name>.<key>, even when that doubles up into event.exception.exception.type. Dropping
-                // the repeat would read better right up until it collided: the traces in TestTraces/ carry an
-                // event named exception holding both `message` and `exception.message`, and folding the name
-                // in would render the two under one key.
+                // Each key is event.<name>.<key>, even where that repeats, as in event.exception.exception.type.
+                // Dropping the repeat would make keys collide.
+                // For example, an exception event can hold both `message` and `exception.message`,
+                // and both would become event.exception.message.
                 foreach (var (key, value) in spanEvent.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     AppendPair(
@@ -447,7 +451,9 @@ internal static class FlatFormatter
         text.Append(key).Append('=').Append(Inline.Value(value, length));
     }
 
-    /// <param name="selector">Null when attributes were switched off outright, which explains itself.</param>
+    /// <param name="selector">
+    /// Null when attributes are switched off, so no note about left out attributes is needed.
+    /// </param>
     private static void AppendFooter(
         StringBuilder text,
         TreeViewResult result,

@@ -8,23 +8,22 @@ using System.IO.Enumeration;
 using static OpenTelemetry.Proto.Trace.V1.Span.Types;
 
 /// <summary>
-/// Which spans an endpoint should return. The span level counterpart to <c>TraceFilter</c>, and parsed the
-/// same way — out of a query string, ignoring anything it cannot read rather than erroring.
+/// Which spans an endpoint should return.
+/// It is the span level counterpart to <c>TraceFilter</c>.
+/// Like <c>TraceFilter</c>, it is parsed from a query string,
+/// and a value that cannot be read is ignored rather than reported as an error.
 /// </summary>
-/// <remarks>
-/// Flag shaped on purpose. A TraceQL style expression language is a cost paid by every caller, and filtering
-/// on name, duration, status, kind and an attribute pair covers what the endpoints here are for.
-/// </remarks>
 internal sealed record SpanQuery
 {
     public static readonly SpanQuery Empty = new();
 
-    /// <summary>Wildcard pattern over the span name — <c>*</c> and <c>?</c>, case insensitive.</summary>
+    /// <summary>A wildcard pattern for the span name using <c>*</c> and <c>?</c>, matched case insensitively.</summary>
     public string? Name { get; init; }
 
-    /// <summary>Seconds, matching the units <c>TraceFilter</c> uses for the same thing.</summary>
+    /// <summary>The minimum span duration in seconds, the same unit that <c>TraceFilter</c> uses.</summary>
     public double? DurationMinimum { get; init; }
 
+    /// <summary>The maximum span duration in seconds.</summary>
     public double? DurationMaximum { get; init; }
 
     public bool? HasError { get; init; }
@@ -58,9 +57,9 @@ internal sealed record SpanQuery
             result = result with { Name = namePattern };
         }
 
-        // Durations go through InputValues rather than a bare TryParse: request localization sets
-        // CurrentCulture from the caller's Accept-Language, and a query string is invariant whatever that
-        // says — a bare parse would read '1.5' as fifteen hundred for anyone grouping with a dot, silently.
+        // Durations are parsed through InputValues, not a bare TryParse, because a query string is always invariant.
+        // Request localization sets CurrentCulture from the caller's Accept-Language.
+        // A bare parse would then silently misread '1.5' for a caller whose culture groups digits with a dot.
         if (
             query.TryGetValue("minDuration", out var minimum)
             && InputValues.TryParseDouble(minimum.FirstOrDefault()) is { } minimumSeconds
@@ -125,9 +124,8 @@ internal sealed record SpanQuery
     }
 
     /// <summary>
-    /// A timestamp from a caller, read as UTC when it carries no offset of its own. There is no browser on
-    /// this side of the app to supply a zone, and reading the host's would make the same request mean
-    /// different things on different machines.
+    /// Parses a timestamp from a caller, or returns null when the value cannot be read.
+    /// A timestamp with no offset is read as UTC, because no browser on this side of the app supplies a time zone.
     /// </summary>
     public static DateTimeOffset? ParseTimestamp(string? value) =>
         DateTimeOffset.TryParse(

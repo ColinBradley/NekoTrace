@@ -4,19 +4,17 @@ using NekoTrace.Cli.Commands;
 using System.CommandLine;
 
 /// <summary>
-/// The third front door onto the trace analysis engine, after the HTTP API and the MCP server.
+/// Builds the root command of the CLI, which is an HTTP client for the read API of a running NekoTrace.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A thin HTTP client and nothing more — no embedded engine, no local copy of a trace. NekoTrace is local and
-/// cheap to run, so five more questions asked of it beat downloading a 217 MB trace to answer one. Every
-/// subcommand is one endpoint, and every option is one query parameter.
+/// Each subcommand calls one endpoint, and each option sets one query parameter.
 /// </para>
 /// <para>
-/// The descriptions are the interface. What reads them is as likely to be an agent piping the output through
-/// <c>grep</c> as a person, and neither has anything else to go on — so they say what a thing is for and what
-/// to reach for next, not just what it is called. They are the same words the MCP tools carry, because both
-/// surfaces are describing the same endpoint.
+/// The command and option descriptions are the only help that a person or an agent reading <c>--help</c> gets.
+/// So each description says what the thing is for and which command to use next.
+/// The descriptions use the same words as the MCP tool descriptions, because both describe the same endpoint.
+/// Change the two together.
 /// </para>
 /// </remarks>
 internal static class NekoTraceCli

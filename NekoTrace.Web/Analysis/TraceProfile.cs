@@ -5,35 +5,37 @@ using NekoTrace.Web.Analysis.Results;
 using System.Collections.Immutable;
 
 /// <summary>
-/// The aggregated call tree: siblings sharing a name are merged, and so are their subtrees, all the way down.
+/// The aggregated call tree.
+/// Siblings that share a name are merged into one node, and so are their subtrees, at every level.
 /// </summary>
 /// <remarks>
-/// This is the view that makes a large trace readable at all, because it grows with the number of distinct
-/// call paths rather than with the number of spans. Over <c>TestTraces/</c>: 172 spans merge to 20 nodes,
-/// 19,379 to 74, and 230,313 to 988. The last of those is a 217 MB file.
+/// The profile grows with the number of distinct call paths, not with the number of spans,
+/// so it stays readable for a very large trace.
 /// </remarks>
 internal static class TraceProfile
 {
-    /// <summary>The separator joining names into a <see cref="ProfileRow.Path"/>.</summary>
+    /// <summary>The separator that joins names into a <see cref="ProfileRow.Path"/>.</summary>
     /// <remarks>
-    /// <c>;</c> because that is what Brendan Gregg's collapsed-stack format uses, so the path column feeds a
-    /// flamegraph directly. <c>/</c> would collide — it appears in every Orleans grain name.
+    /// <c>;</c> is the separator of Brendan Gregg's collapsed-stack format,
+    /// so the path column can feed a flame graph directly.
+    /// Don't use <c>/</c>, because it appears in every Orleans grain name.
     /// </remarks>
     private const char PATH_SEPARATOR = ';';
 
     public static ImmutableArray<ProfileNode> Build(SpanTree tree) => Build(tree.Roots);
 
     /// <param name="include">
-    /// Applied to every span before it is merged. Callers hiding a subtree pass the same predicate here that
-    /// they use elsewhere, so a name hidden from the tree does not reappear inside a collapsed group.
+    /// A filter applied to every span before it is merged.
+    /// A caller that hides spans elsewhere must pass the same predicate here,
+    /// otherwise a hidden span reappears inside a collapsed group.
     /// </param>
     public static ImmutableArray<ProfileNode> Build(
         IEnumerable<SpanNode> roots,
         Func<SpanNode, bool>? include = null
     )
     {
-        // Breadth first into a builder tree, then converted bottom up by walking that in reverse. Both halves
-        // are iterative for the reason given on SpanTree: nesting depth is whatever was collected.
+        // Builds a tree of levels breadth first, then converts it bottom up by walking the levels in reverse.
+        // Both walks are iterative, because nesting depth is whatever was collected (see SpanTree).
         var rootLevels = GroupByName(roots, include);
         var levels = new List<Level>(rootLevels);
         var queue = new Queue<Level>(rootLevels);
@@ -50,8 +52,8 @@ internal static class TraceProfile
             }
         }
 
-        // Breadth first order puts every parent before its children, so reversed it puts every child before
-        // its parent — exactly the order needed to build immutable nodes from the leaves up.
+        // Breadth first order puts every parent before its children.
+        // In reverse, every child comes before its parent, so each child's node exists when its parent is built.
         var built = new Dictionary<Level, ProfileNode>();
 
         for (var index = levels.Count - 1; index >= 0; index--)
@@ -64,10 +66,6 @@ internal static class TraceProfile
         return [.. rootLevels.Select(level => built[level]).OrderByDescending(node => node.Durations.TotalMs)];
     }
 
-    /// <summary>
-    /// Groups spans by name, keeping the earliest starting group first so that a profile of a trace whose
-    /// names are all distinct still reads chronologically.
-    /// </summary>
     private static List<Level> GroupByName(IEnumerable<SpanNode> nodes, Func<SpanNode, bool>? include)
     {
         var byName = new Dictionary<string, Level>(StringComparer.Ordinal);
@@ -92,7 +90,10 @@ internal static class TraceProfile
         return ordered;
     }
 
-    /// <summary>One node's worth of spans while the tree is being assembled. Compared by reference throughout.</summary>
+    /// <summary>
+    /// The spans that merge into one <see cref="ProfileNode"/>, collected while the tree is assembled.
+    /// Levels are compared by reference throughout.
+    /// </summary>
     private sealed class Level
     {
         public Level(string name)
@@ -129,9 +130,9 @@ internal static class TraceProfile
                     slowest = member;
                 }
 
-                // Sorted, so that two members which called the same things in a different order still count
-                // as the same shape. Merging those is the point; merging genuinely different ones is what
-                // DistinctChildShapes exists to admit to.
+                // The child names are sorted, so two members that called the same things in a different order
+                // have the same shape.
+                // DistinctChildShapes reports when members with different shapes were merged.
                 childShapes.Add(
                     string.Join(
                         '\n',
@@ -154,13 +155,14 @@ internal static class TraceProfile
     }
 
     /// <summary>
-    /// The tree as a depth first list, each node carrying the path that got to it.
+    /// Flattens the profile into a depth first list of rows.
+    /// Each row carries the path of names from its root.
     /// </summary>
     /// <remarks>
-    /// Everything here walks a tree with an explicit stack because trace depth is not ours to bound; this is
-    /// the same rule applied to handing one over, since serialising a nested tree is bounded by the
-    /// serialiser's depth limit. <see cref="Formatting.FlatFormatter.Profile"/> renders these same rows, so
-    /// the flat output and the JSON model cannot disagree about what a profile contains.
+    /// The rows are the JSON model of a profile,
+    /// because serialising a nested tree runs into the serialiser's depth limit (see <see cref="ProfileRow"/>).
+    /// <see cref="Formatting.FlatFormatter.Profile"/> renders the same rows,
+    /// so the flat output and the JSON model always contain the same profile.
     /// </remarks>
     public static ImmutableArray<ProfileRow> Flatten(ImmutableArray<ProfileNode> roots)
     {

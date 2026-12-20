@@ -4,8 +4,8 @@ using System.Collections.Immutable;
 
 /// <summary>A rendered tree, with an account of everything left out of it.</summary>
 /// <remarks>
-/// The counts are not bookkeeping. Output that shrank for a reason the reader did not ask about is a trap,
-/// so every one of them is reported along with the parameter that would bring the spans back.
+/// Every count must be reported to the reader, along with the parameter that brings those spans back.
+/// Otherwise the reader cannot tell why the output is shorter than the trace.
 /// </remarks>
 internal sealed record TreeViewResult
 {

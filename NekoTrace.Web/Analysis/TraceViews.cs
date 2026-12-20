@@ -8,13 +8,13 @@ using System.Collections.Immutable;
 using System.Text;
 
 /// <summary>
-/// Assembles the views the HTTP API and the MCP server both serve, so neither owns the wiring and the two
-/// cannot drift into answering the same question differently.
+/// Assembles the views that both the HTTP API and the MCP server serve.
+/// Both call this one class, so they cannot drift into answering the same question differently.
 /// </summary>
 /// <remarks>
-/// Public so that dependency injection and the MCP tool type can reach it, but every method is internal:
-/// the option records they take are analysis internals, and widening those just to be constructible from
-/// outside the assembly would make an API out of something that is only ever built here.
+/// The class is public so that dependency injection and the MCP tool type can reach it.
+/// Every method is internal, because the option records they take are analysis internals
+/// that nothing outside the assembly should build.
 /// </remarks>
 public sealed class TraceViews
 {
@@ -118,9 +118,9 @@ public sealed class TraceViews
 
         var profile = TraceProfile.Build(SpanTree.Build(trace.Spans));
 
-        // The flattened rows are the model, not the nested tree: serialising the tree recursed past
-        // System.Text.Json's depth limit on the 230,313 span trace and answered a 500 with half a document
-        // already written. See ProfileRow. Text still renders from the tree, where the nesting is the point.
+        // The JSON model is the flattened rows, not the nested tree,
+        // because a deep tree exceeds System.Text.Json's depth limit when serialised (see ProfileRow).
+        // The text rendering still uses the nested tree.
         var rows = TraceProfile.Flatten(profile);
 
         return new TraceView(
@@ -145,17 +145,16 @@ public sealed class TraceViews
 
         var tree = SpanTree.Build(trace.Spans);
 
-        // A span id given as a prefix has to become a whole one before the tree is built, since the tree
-        // looks its starting point up by exact id. Into its own local rather than back over the parameter,
-        // because the flat rendering below closes over it and has to see the resolved one.
+        // Resolves a span id prefix to the whole id, because TreeView.Build looks up the starting span by exact id.
+        // The flat rendering below must also build from resolved, not from options.
         var resolved = options.RootSpanId is { } prefix
             ? options with { RootSpanId = ResolveSpanId(trace, prefix) ?? prefix }
             : options;
 
         var result = TreeView.Build(tree, resolved);
 
-        // Shared between the two renderings but built by neither unless it runs, which on the 230,313 span
-        // trace is the difference between one pass over every id and none.
+        // The shortener is shared by both renderings, and built only when one of them runs.
+        // A JSON request never builds it, which saves a pass over every span id.
         var ids = new Lazy<SpanIdShortener>(
             () => render.ShortenSpanIds
                 ? SpanIdShortener.For(trace.Spans.Select(span => span.Id))
@@ -178,10 +177,10 @@ public sealed class TraceViews
                 render,
                 minimumSamplesForSpread
             ),
-            // Its own arrangement of the same SpanTree, with collapsing off: the flat format promises one line
-            // per span, and a caller who left collapseThreshold at its default would otherwise get a format
-            // that silently dropped most of the trace into ×N summaries it has nowhere to print. Building it
-            // twice costs one more pass over an already built tree, and only when flat is the format asked for.
+            // The flat rendering builds its own tree view with collapsing off,
+            // because the flat format promises one line per span.
+            // With the default collapseThreshold, groups would hide most of the trace,
+            // and the flat format has nowhere to print a group.
             () => FlatFormatter.Tree(
                 TreeView.Build(tree, resolved with { CollapseThreshold = 0 }),
                 ids.Value,
@@ -252,8 +251,9 @@ public sealed class TraceViews
     }
 
     /// <param name="limit">
-    /// How many matches to print. It bounds neither the scan nor the hoisting, so <c>limit=1</c> still
-    /// answers "how many are there and what do they all share" over the whole result.
+    /// How many matches to print.
+    /// The limit bounds neither the scan nor the common attributes,
+    /// so even <c>limit=1</c> reports the total count and the attributes that every match shares.
     /// </param>
     /// <param name="selector">Which attribute keys the printed matches carry.</param>
     internal TraceView SearchSpans(
@@ -271,8 +271,7 @@ public sealed class TraceViews
         var matched = new List<SpanData>();
         var page = new List<SpanSearchResult>();
 
-        // Scanned to the end rather than stopping at the limit, because "50, and there may be more" does not
-        // answer how many there are. Costs one predicate call per span the limit would have skipped.
+        // Scans every span instead of stopping at the limit, so that the total count is exact.
         foreach (var trace in traces)
         {
             foreach (var span in trace.Spans)
@@ -293,8 +292,8 @@ public sealed class TraceViews
 
         var results = page.ToImmutableArray();
 
-        // Across every match, not the printed page: hoisting over the page would make the block's meaning
-        // depend on `limit`, which is only a rendering knob. Not deferred, since all three formats use it.
+        // Built over every match, not just the printed page, so that the common attributes do not depend on limit.
+        // It is not deferred, because all three formats use it.
         var attributes = AttributeSummary.Build(matched);
 
         var model = new SpanSearchResults()
@@ -323,8 +322,8 @@ public sealed class TraceViews
 
         text.AppendLine("# trace id  span id  duration  name  attributes");
 
-        // Above the matches, matching the flat rendering: this block is often the answer, and a reader should
-        // not have to get past every row to reach it.
+        // The common attributes come before the matches, as in the flat rendering,
+        // because this block is often the answer and a reader should not have to scroll past every row.
         TextFormatter.AppendCommonAttributes(text, attributes, selector, render);
 
         foreach (var result in results)
@@ -355,7 +354,10 @@ public sealed class TraceViews
         return text.ToString();
     }
 
-    /// <summary>The total, always, and what fraction of it was printed when the limit cut it short.</summary>
+    /// <summary>
+    /// Appends the total number of matches.
+    /// When the limit cut the list short, it also appends how many were shown.
+    /// </summary>
     internal static void AppendMatchCount(StringBuilder text, int shown, int total, string prefix)
     {
         text.Append(prefix).Append(Units.Count(total)).Append(total is 1 ? " match" : " matches");
@@ -368,7 +370,9 @@ public sealed class TraceViews
         text.AppendLine(".");
     }
 
-    /// <summary>The one span id starting with <paramref name="prefix"/>, or null when it is not exactly one.</summary>
+    /// <summary>
+    /// Returns the span id that starts with <paramref name="prefix"/>, or null unless exactly one span id does.
+    /// </summary>
     internal static string? ResolveSpanId(TraceItem trace, string prefix)
     {
         var matches = MatchSpanIds(trace, prefix);

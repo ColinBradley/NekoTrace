@@ -3,22 +3,24 @@ namespace NekoTrace.Web.Analysis.Formatting;
 using System.Collections.Immutable;
 
 /// <summary>
-/// Which attribute keys reach the output, on top of the hoisting <see cref="AttributeSummary"/> already does.
+/// Decides which attribute keys are printed, by key prefix.
+/// It is parsed from the <c>attributeKeys</c> parameter.
 /// </summary>
 /// <remarks>
-/// Spelled <c>attributeKeys</c> on every surface, never <c>attributeFilter</c>. A filter here decides which
-/// spans come back — <c>attributeFilter</c> on the span search, <c>spanAttributeFilter</c> on the trace list,
-/// <c>errorAttributeFilter</c> on the summary, all of them <see cref="Queries.AttributeMatcher"/> predicates
-/// taking <c>key=value</c>. This decides which fields get printed of the spans that already matched. The two
-/// were both called <c>attributeFilter</c> once, on adjacent tools, with different syntaxes.
-/// </remarks>
-/// <remarks>
-/// Hoisting only removes keys that are constant across the <em>whole</em> response, which leaves the ones that
-/// vary a little and mean nothing. <c>otel.library.name</c> and <c>otel.library.version</c> take four distinct
-/// values across the 19,379 span trace in <c>TestTraces/</c>, so neither hoists, and together they are the
-/// single largest thing in a rendered tree of it — about a third of every line, on every line.
-/// Excluding them by default is a rendering choice rather than compaction, so it is stated in the output and
-/// reversible with <c>attributes=all</c>.
+/// <para>
+/// The parameter is named <c>attributeKeys</c> everywhere, and must not be named <c>attributeFilter</c>.
+/// <c>attributeFilter</c>, <c>spanAttributeFilter</c> and <c>errorAttributeFilter</c> already exist.
+/// Those are <see cref="Queries.AttributeMatcher"/> predicates on <c>key=value</c>.
+/// They decide which spans come back.
+/// <c>attributeKeys</c> decides which attributes of the matched spans are printed.
+/// </para>
+/// <para>
+/// The default exclusions are keys that take a few values within a response but mean little,
+/// such as <c>otel.library.name</c> and <c>otel.library.version</c>.
+/// <see cref="AttributeSummary"/> hoists only keys that have one value across the whole response, so it leaves these.
+/// Left in, they take up a large share of every line.
+/// The output states the exclusion, and <c>attributeKeys=*</c> brings the keys back.
+/// </para>
 /// </remarks>
 internal sealed record AttributeSelector
 {
@@ -37,16 +39,17 @@ internal sealed record AttributeSelector
     public ImmutableArray<string>? Included { get; init; }
 
     /// <summary>
-    /// A comma separated list of key prefixes, each with an optional trailing <c>*</c> —
-    /// <c>http.*,db.statement</c>. A bare <c>*</c> keeps everything, including the keys excluded by default.
-    /// Empty or absent means those defaults.
+    /// Parses the value of the <c>attributeKeys</c> parameter.
+    /// The value is a comma separated list of key prefixes, such as <c>http.*,db.statement</c>.
+    /// A trailing <c>*</c> on a prefix is optional.
+    /// A bare <c>*</c> keeps every key, including the keys excluded by default.
+    /// A missing value, or one with no prefixes in it, returns <see cref="Default"/>.
     /// </summary>
     /// <remarks>
-    /// <c>*</c> rather than the word <c>all</c>, because every other value here is matched against attribute
-    /// keys and nothing stops a key from beginning "all" — a magic word in the same space as the data is a
-    /// collision waiting to happen. There is no spelling for "none": switching attributes off entirely is
-    /// <see cref="SpanRenderOptions.IncludeAttributes"/>, which is a question about how much of a span to
-    /// render rather than about which keys are interesting.
+    /// "Every key" is spelled <c>*</c> rather than a word such as <c>all</c>,
+    /// because a word would be read as a key prefix and could match real keys.
+    /// There is no value for "no keys".
+    /// <see cref="SpanRenderOptions.IncludeAttributes"/> turns attributes off.
     /// </remarks>
     public static AttributeSelector Parse(string? value)
     {
@@ -81,7 +84,7 @@ internal sealed record AttributeSelector
         return !this.Excluded.Any(prefix => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>What to tell the reader was left out, or null when nothing was.</summary>
+    /// <summary>Returns a note that tells the reader which attributes were left out, or null when none were.</summary>
     public string? Explain() =>
         this switch
         {

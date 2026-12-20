@@ -5,12 +5,12 @@ using NekoTrace.Web.Analysis.Results;
 using System.Collections.Immutable;
 
 /// <summary>
-/// The literal span tree, in start order, with repeated siblings merged so that the repetition costs a line
-/// rather than thousands of them.
+/// The literal span tree, in start order.
+/// Repeated siblings are merged into one group, so a repetition takes one line instead of one line per span.
 /// </summary>
 /// <remarks>
-/// Unlike <see cref="TraceProfile"/> this keeps chronology, which is what makes it the view to reach for when
-/// the question is what happened in which order rather than where the time went.
+/// Unlike <see cref="TraceProfile"/>, this view keeps chronology.
+/// Use it to see what happened in which order, and use the profile to see where the time went.
 /// </remarks>
 internal static class TreeView
 {
@@ -34,8 +34,8 @@ internal static class TreeView
 
         var visible = starts.Where(start => !hidden.Ids.Contains(start.Span.Id)).ToArray();
 
-        // Breadth first into builders, then converted bottom up by walking them in reverse — the same shape as
-        // TraceProfile.Build, and iterative for the same reason.
+        // Builds breadth first, then converts bottom up by walking the builders in reverse.
+        // This is the same approach as TraceProfile.Build, and it is iterative for the same reason.
         var rootBuilders = Arrange(visible, 0, options, include, traceStartMs);
         var builders = new List<Builder>(rootBuilders);
         var queue = new Queue<Builder>(rootBuilders);
@@ -96,8 +96,10 @@ internal static class TreeView
     }
 
     /// <summary>
-    /// Turns one level of siblings into builders, merging the ones sharing a name once there are enough of
-    /// them. Groups sit at their earliest member's start time, so the level still reads in order.
+    /// Turns one level of siblings into builders.
+    /// Siblings that share a name are merged into one group once there are
+    /// <see cref="TreeViewOptions.CollapseThreshold"/> of them.
+    /// A group sits at its earliest member's start time, so the level still reads in start order.
     /// </summary>
     private static List<Builder> Arrange(
         IEnumerable<SpanNode> siblings,
@@ -168,8 +170,9 @@ internal static class TreeView
     }
 
     /// <summary>
-    /// Every span dropped by the hidden name and id sets, and what their subtrees were worth. Reported rather
-    /// than quietly subtracted: output that shrank for a reason the reader did not ask about is a trap.
+    /// Finds every span that the hidden names and ids drop, and the total duration of the hidden subtrees.
+    /// Both are reported to the reader rather than quietly subtracted,
+    /// because otherwise the reader cannot tell why the output is shorter than the trace.
     /// </summary>
     private static (HashSet<string> Ids, double DurationMs) FindHidden(
         SpanTree tree,
@@ -195,8 +198,8 @@ internal static class TreeView
                 continue;
             }
 
-            // The subtree root's own duration, not the sum over the subtree — its children ran inside it, so
-            // adding them up would report more time removed than the trace contains.
+            // Adds only the subtree root's duration, not the sum over the subtree.
+            // The children ran inside the root, so adding them would count the same time more than once.
             durationMs += node.DurationMs;
 
             foreach (var removed in SpanTree.EnumerateDepthFirst(node))

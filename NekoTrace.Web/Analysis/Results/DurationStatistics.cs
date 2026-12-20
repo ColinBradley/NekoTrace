@@ -20,12 +20,15 @@ internal readonly record struct DurationStatistics
     public double MeanMs => this.Count is 0 ? 0 : this.TotalMs / this.Count;
 
     /// <summary>
-    /// How far the worst case sits above the typical one. The number that says whether a span name is
-    /// uniformly slow or usually fine with a tail worth looking at.
+    /// The maximum divided by the median, or zero when the median is zero.
+    /// A high ratio means the group is usually fast but has a slow tail.
     /// </summary>
     public double TailRatio => this.MedianMs > 0 ? this.MaxMs / this.MedianMs : 0;
 
-    /// <summary>Sorts <paramref name="durations"/> in place.</summary>
+    /// <summary>
+    /// Computes the statistics of <paramref name="durations"/>.
+    /// The list is sorted in place.
+    /// </summary>
     public static DurationStatistics From(List<double> durations)
     {
         if (durations.Count is 0)
@@ -63,9 +66,8 @@ internal readonly record struct DurationStatistics
     }
 
     /// <summary>
-    /// Nearest rank, so every value reported is one a span actually took rather than an interpolation between
-    /// two of them. With the counts these traces carry — 2,394 spans sharing a name is ordinary — the
-    /// difference from a linear interpolation is noise, and an observed value is easier to go and find.
+    /// The nearest rank percentile, so every reported value is a duration that some span actually took.
+    /// A real duration can be looked up in the trace, unlike a value interpolated between two spans.
     /// </summary>
     private static double Percentile(List<double> sortedDurations, double percentile)
     {

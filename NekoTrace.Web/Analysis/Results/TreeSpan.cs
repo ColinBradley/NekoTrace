@@ -9,6 +9,9 @@ internal sealed record TreeSpan : TreeNode
 
     public required ImmutableArray<TreeNode> Children { get; init; }
 
-    /// <summary>Set when the children were dropped for being past the requested depth.</summary>
+    /// <summary>
+    /// The number of descendants left out because they are past the requested depth.
+    /// Zero when none were left out.
+    /// </summary>
     public required int UnrenderedDescendants { get; init; }
 }

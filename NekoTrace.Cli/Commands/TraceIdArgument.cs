@@ -6,9 +6,8 @@ using System.CommandLine;
 /// The trace id the per-trace commands take, optional because <c>--file</c> can supply it instead.
 /// </summary>
 /// <remarks>
-/// A fresh instance per command rather than one shared: System.CommandLine binds a value to the symbol it was
-/// parsed against, and the same object hung on several commands is one object holding several commands' worth
-/// of state.
+/// Each command needs its own instance, because System.CommandLine binds a parsed value to the symbol object.
+/// One instance added to several commands would hold the state of all of them.
 /// </remarks>
 internal static class TraceIdArgument
 {
