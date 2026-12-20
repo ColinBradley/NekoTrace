@@ -57,6 +57,8 @@ neko-trace-view {
     --neko-trace-zoom-selection-border-color: light-dark(#000C, #FFFC);
     --neko-trace-scroll-bar-color: light-dark(#0006, #FFF6);
     --neko-trace-scroll-bar-hot-color: light-dark(#000B, #FFFB);
+    --neko-trace-minimap-shade-color: light-dark(#0004, #0007);
+    --neko-trace-minimap-view-border-color: light-dark(#000C, #FFFC);
 
     /* One colour per distinct value of the attribute named by data-span-color-selector, in order. */
     --neko-trace-span-colors:
@@ -121,6 +123,15 @@ neko-trace-view .trace-view-controls {
     padding: .5em;
 }
 
+/* The container that the minimap is placed in and sized against. */
+neko-trace-view .trace-view-graph {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    container-type: size;
+    container-name: neko-trace-graph;
+}
+
 neko-trace-view .trace-view-canvas {
     display: block;
     width: 100%;
@@ -146,6 +157,53 @@ neko-trace-view .trace-view-canvas {
     neko-trace-view .trace-view-canvas.zoom-selecting {
         cursor: col-resize;
     }
+
+/*
+ * The script sets --neko-trace-minimap-aspect-ratio to the shape of the trace.
+ * A tall trace reaches max-height, and its rows are then squashed to fit.
+ */
+neko-trace-view .trace-view-minimap {
+    position: absolute;
+    /* Keeps the minimap clear of the scroll bars at the bottom and right of the canvas. */
+    bottom: 1em;
+    right: 1em;
+    box-sizing: content-box;
+    width: 25%;
+    min-width: 10em;
+    max-width: 30em;
+    height: auto;
+    max-height: calc(100% / 3);
+    aspect-ratio: var(--neko-trace-minimap-aspect-ratio, 1);
+    background-color: var(--neko-trace-canvas-background);
+    /* An outline, because a border would add to the size. */
+    outline: var(--neko-trace-button-border);
+    cursor: pointer;
+    touch-action: none;
+}
+
+    neko-trace-view .trace-view-minimap.panning {
+        cursor: grabbing;
+    }
+
+    neko-trace-view .trace-view-minimap.zoom-selecting {
+        cursor: col-resize;
+    }
+
+/* A layer over the canvas and the minimap. The pointer goes through it to what is underneath. */
+neko-trace-view .trace-view-tooltip {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* Hides the minimap when its min-width would take up over a third of the graph, or when the graph is only a few rows tall. */
+@container neko-trace-graph (width < 30em) or (height < 10em) {
+    neko-trace-view .trace-view-minimap {
+        display: none;
+    }
+}
 
 neko-trace-view .trace-view-span-details {
     display: flex;

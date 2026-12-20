@@ -1,4 +1,5 @@
 import { formatDuration } from "./localValueFormatting.ts";
+import { Minimap, type MinimapArea, type MinimapSelection } from "./minimap.ts";
 import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
@@ -49,6 +50,13 @@ export class TraceRenderer {
 
     private readonly canvasElement: HTMLCanvasElement;
     private readonly canvasContext: CanvasRenderingContext2D;
+
+    private readonly minimapElement: HTMLCanvasElement;
+
+    /** Covers the main canvas and the minimap, so that the minimap can't hide a tooltip. */
+    private readonly tooltipElement: HTMLCanvasElement;
+    private readonly tooltipContext: CanvasRenderingContext2D;
+
     private readonly resizeObserver: ResizeObserver;
 
     /**
@@ -108,6 +116,7 @@ export class TraceRenderer {
     private zoomSelection?: ZoomSelection;
 
     private readonly scrollBars: ScrollBars;
+    private readonly minimap: Minimap;
 
     private readonly selectedSpansParents = new Set<SpanItem>();
     private readonly hotSpansParents = new Set<SpanItem>();
@@ -136,17 +145,63 @@ export class TraceRenderer {
      */
     private clockOffsetsByGroup?: Map<string, number>;
 
-    public constructor(canvasElement: HTMLCanvasElement) {
+    public constructor(
+        canvasElement: HTMLCanvasElement,
+        minimapElement: HTMLCanvasElement,
+        tooltipElement: HTMLCanvasElement
+    ) {
         this.canvasElement = canvasElement;
         this.canvasContext = canvasElement.getContext("2d")!;
+        this.minimapElement = minimapElement;
+        this.tooltipElement = tooltipElement;
+        this.tooltipContext = tooltipElement.getContext("2d")!;
 
         this.scrollBars = new ScrollBars(canvasElement, () => ({
             left: this.left,
             top: this.top,
             contentWidth: this.canvasElement.width * this.zoomRatio,
-            contentHeight: this.spansByRow.length * this.spanRowOffset,
+            contentHeight: this.contentHeight,
             viewportTop: this.timeLineHeight,
         }));
+
+        this.minimap = new Minimap(minimapElement, {
+            getContent: () => ({
+                spansByRow: this.spansByRow,
+                startMs: this.startMs,
+                durationMs: this.durationMs,
+                aspectRatio: this.canvasElement.width / this.contentHeight,
+                selectedSpan:
+                    this.selectedSpan !== undefined
+                    && this.spansByRow[this.selectedSpan.rowIndex]?.includes(this.selectedSpan)
+                        ? this.selectedSpan
+                        : undefined,
+            }),
+            getVisibleArea: () => this.getVisibleArea({
+                zoomRatio: this.zoomRatio,
+                left: this.left,
+                top: this.top,
+            }),
+            getSelectionArea: selection =>
+                this.getVisibleArea(this.getMinimapSelectionView(selection)),
+            centreOn: (x, y) => {
+                // Centring sets the view's position, and a running animation would overwrite it.
+                this.stopViewAnimation();
+
+                const { left, top } = this.getViewCentredOn(x, y, this.zoomRatio);
+                this.left = left;
+                this.top = top;
+
+                this.render();
+            },
+            zoomToSelection: selection =>
+                this.animateViewTo(this.getMinimapSelectionView(selection)),
+            resetView: () => this.resetView(),
+            scroll: (e, x) => this.scroll(
+                e,
+                this.clampToCanvasX(this.left + (x * this.canvasElement.width * this.zoomRatio))
+            ),
+            render: () => this.render(),
+        });
 
         canvasElement.addEventListener("pointermove", this.canvasElement_pointermove);
         canvasElement.addEventListener("pointerdown", this.canvasElement_pointerdown);
@@ -157,6 +212,8 @@ export class TraceRenderer {
         canvasElement.addEventListener("wheel", this.canvasElement_wheel);
         canvasElement.addEventListener("lostpointercapture", this.canvasElement_lostpointercapture);
         canvasElement.addEventListener("transitionend", this.canvasElement_transitionend);
+        minimapElement.addEventListener("pointerenter", this.minimapElement_pointerenter);
+        minimapElement.addEventListener("pointerleave", this.minimapElement_pointerleave);
 
         this.resizeObserver = new ResizeObserver(this.canvasElement_resized);
 
@@ -270,6 +327,12 @@ export class TraceRenderer {
             read("--neko-trace-scroll-bar-color", this.scrollBars.color);
         this.scrollBars.hotColor =
             read("--neko-trace-scroll-bar-hot-color", this.scrollBars.hotColor);
+        this.minimap.shadeColor =
+            read("--neko-trace-minimap-shade-color", this.minimap.shadeColor);
+        this.minimap.viewBorderColor =
+            read("--neko-trace-minimap-view-border-color", this.minimap.viewBorderColor);
+        this.minimap.errorOverlayColor = this.spanErrorOverlayColor;
+        this.minimap.selectedSpanBorderColor = this.spanActiveBorderColor;
 
         const palette = splitList(readRaw("--neko-trace-span-colors", "")).map(resolveColor);
 
@@ -311,6 +374,7 @@ export class TraceRenderer {
         this.spanRowOffset = this.spanHeightTotal;
         this.timeLineHeight = this.fontSize + this.spanInnerPadding;
         this.scrollBars.updateMetrics(devicePixelRatioCache);
+        this.minimap.updateMetrics(devicePixelRatioCache);
 
         this.font = `${this.fontSize}px ${this.fontFamily}`;
         this.canvasContext.font = this.font;
@@ -342,6 +406,8 @@ export class TraceRenderer {
 
         this.canvasElement.width = width;
         this.canvasElement.height = height;
+        this.tooltipElement.width = width;
+        this.tooltipElement.height = height;
 
         return true;
     }
@@ -666,6 +732,67 @@ export class TraceRenderer {
         });
     }
 
+    /**
+     * The height of all the rows together, in device pixels.
+     * Zooming doesn't change this height.
+     */
+    private get contentHeight(): number {
+        return this.spansByRow.length * this.spanRowOffset;
+    }
+
+    /**
+     * Returns the part of the trace that a view shows.
+     * Rows hidden behind the time line don't count as shown.
+     */
+    private getVisibleArea(view: ViewState): MinimapArea {
+        const contentWidth = this.canvasElement.width * view.zoomRatio;
+
+        return {
+            left: -view.left / contentWidth,
+            top: (this.timeLineHeight - view.top) / this.contentHeight,
+            width: 1 / view.zoomRatio,
+            height: (this.canvasElement.height - this.timeLineHeight) / this.contentHeight,
+        };
+    }
+
+    /**
+     * Returns the view that centres on a position in the trace.
+     * The position is given as fractions of the trace's whole width and height.
+     * Near an edge of the trace, the view stops at the edge instead of centring on the position.
+     * When the trace is narrower or shorter than the view,
+     * the view starts at the trace's left or top edge.
+     */
+    private getViewCentredOn(x: number, y: number, zoomRatio: number): ViewState {
+        const getOffset = (position: number, viewLength: number, contentLength: number) =>
+            Math.round(Math.min(
+                0,
+                Math.max(viewLength - contentLength, (viewLength / 2) - (position * contentLength))
+            ));
+
+        const canvasWidth = this.canvasElement.width;
+        const viewportHeight = this.canvasElement.height - this.timeLineHeight;
+
+        return {
+            zoomRatio,
+            left: getOffset(x, canvasWidth, canvasWidth * zoomRatio),
+            top: this.timeLineHeight + getOffset(y, viewportHeight, this.contentHeight),
+        };
+    }
+
+    /** Returns the view that a selection on the minimap zooms to. */
+    private getMinimapSelectionView(selection: MinimapSelection): ViewState {
+        return this.getViewCentredOn(
+            (selection.startX + selection.endX) / 2,
+            selection.pointerY,
+            this.clampZoomRatio(1 / Math.abs(selection.endX - selection.startX))
+        );
+    }
+
+    /** Fits the trace to the canvas width, and scrolls to the first row. */
+    private resetView() {
+        this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
+    }
+
     private animateViewTo(target: ViewState, durationMs = VIEW_ANIMATION_DURATION_MS) {
         this.stopViewAnimation();
 
@@ -759,8 +886,7 @@ export class TraceRenderer {
             return;
         }
 
-        // Reset the view to the whole trace.
-        this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
+        this.resetView();
 
         this.setSelectedSpan(undefined);
 
@@ -772,22 +898,49 @@ export class TraceRenderer {
     private readonly canvasElement_pointerout = (e: PointerEvent) => {
         this.hotSpan = undefined;
         this.hotSpansParents.clear();
-        this.scrollBars.hide();
         this.pointerX = -1;
         this.pointerY = -1;
+
+        // The minimap is inside the view, so the scroll bars stay when the pointer moves onto it.
+        if (e.relatedTarget === this.minimapElement) {
+            this.scrollBars.clearHot();
+        } else {
+            this.scrollBars.hide();
+        }
 
         this.reportActiveSpan();
 
         this.render();
     };
 
+    private readonly minimapElement_pointerenter = (e: PointerEvent) => {
+        if (e.relatedTarget !== this.canvasElement) {
+            this.scrollBars.show();
+            this.render();
+        }
+    };
+
+    private readonly minimapElement_pointerleave = (e: PointerEvent) => {
+        if (e.relatedTarget !== this.canvasElement) {
+            this.scrollBars.hide();
+            this.render();
+        }
+    };
+
     private readonly canvasElement_wheel = (e: WheelEvent) => {
         e.preventDefault();
 
-        if (this.scrollBars.isDragging) {
-            return;
+        if (!this.scrollBars.isDragging) {
+            this.scroll(e, this.pointerX);
         }
+    };
 
+    /**
+     * Pans or zooms for a turn of the wheel.
+     * zoomX is a canvas x in device pixels.
+     * Zooming keeps the part of the trace at zoomX in place.
+     */
+    private scroll(e: WheelEvent, zoomX: number) {
         // Trackpads and high-resolution mouse wheels report pixel deltas.
         // Those pan and zoom more gently than the line deltas from an ordinary wheel.
         const isTrackpad = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL;
@@ -806,7 +959,7 @@ export class TraceRenderer {
             // Horizontal scrolling pans.
             this.panBy(-Math.round(e.deltaX * scrollFactor), 0);
         } else {
-            // Vertical scrolling zooms about the pointer.
+            // Vertical scrolling zooms.
             const zoomIntensity = isTrackpad ? 0.05 : 0.3;
             const scale = e.deltaY > 0 ? (1 - zoomIntensity) : (1 + zoomIntensity);
 
@@ -815,14 +968,14 @@ export class TraceRenderer {
             const zoomRatio =
                 this.clampZoomRatio((this.viewAnimation?.to.zoomRatio ?? this.zoomRatio) * scale);
 
-            // The zoom is anchored on what is under the pointer now, not at the animation's end,
+            // The zoom is anchored on what is at zoomX now, not at the animation's end,
             // because that is what the reader is looking at.
             const scrolledContentPosition =
-                (this.pointerX - this.left) / (this.canvasElement.width * this.zoomRatio);
+                (zoomX - this.left) / (this.canvasElement.width * this.zoomRatio);
 
             const target = {
                 zoomRatio,
-                left: this.pointerX
+                left: zoomX
                     - (scrolledContentPosition * (this.canvasElement.width * zoomRatio)),
                 top: this.viewAnimation?.to.top ?? this.top,
             };
@@ -836,7 +989,7 @@ export class TraceRenderer {
         this.setHotSpan();
 
         this.render();
-    };
+    }
 
     /**
      * Moves the view by a distance in device pixels.
@@ -916,11 +1069,14 @@ export class TraceRenderer {
             || options.groupSpans !== this.groupSpans
             || !isSameSet(options.hiddenSpanNames, this.hiddenSpanNames)
             || !isSameSet(options.hiddenSpanIds, this.hiddenSpanIds);
-        const isRenderNeeded = options.highlightSelfTime !== this.highlightSelfTime;
+        const isRenderNeeded =
+            options.highlightSelfTime !== this.highlightSelfTime
+            || options.showMinimap !== this.minimap.isEnabled;
 
         this.groupSpans = options.groupSpans;
         this.adjustClockSkew = options.adjustClockSkew;
         this.highlightSelfTime = options.highlightSelfTime;
+        this.minimap.isEnabled = options.showMinimap;
         this.hiddenSpanNames = options.hiddenSpanNames;
         this.hiddenSpanIds = options.hiddenSpanIds;
 
@@ -1005,6 +1161,8 @@ export class TraceRenderer {
     /**
      * Sets the hot scroll bar or the hot span from what is under the pointer.
      * A scroll bar is drawn over the spans, so no span is hot while a scroll bar is hot.
+     * No span is hot while the pointer is off the canvas either.
+     * The view can still move then, such as when the wheel turns over the minimap.
      */
     private setHotSpan() {
         if (this.scrollBars.isDragging) {
@@ -1020,7 +1178,7 @@ export class TraceRenderer {
         // The row under the pointer. This inverts how arrangeSpans sets absolutePixelPositionY.
         const hotRowIndex = Math.floor((this.pointerY - this.top) / this.spanRowOffset);
 
-        this.hotSpan = this.scrollBars.isHot
+        this.hotSpan = this.scrollBars.isHot || this.pointerX < 0
             ? undefined
             : (this.spansByRow[hotRowIndex] ?? [])
                 .find(s =>
@@ -1112,6 +1270,8 @@ export class TraceRenderer {
         for (const span of this.filteredSpans) {
             span.absolutePixelPositionY = this.spanRowOffset * span.rowIndex;
         }
+
+        this.minimap.invalidateSpans();
     }
 
     /**
@@ -1303,10 +1463,13 @@ export class TraceRenderer {
 
             span.color = spanColor;
         }
+
+        this.minimap.invalidateSpans();
     }
 
     private render() {
         this.canvasContext.clearRect(0, 0, this.canvasElement.width, this.canvasElement.height);
+        this.tooltipContext.clearRect(0, 0, this.tooltipElement.width, this.tooltipElement.height);
 
         // Resizing the canvas resets the context's state,
         // so the text settings are set again on every render.
@@ -1522,6 +1685,8 @@ export class TraceRenderer {
         if (this.zoomSelection !== undefined) {
             this.renderZoomSelection(this.zoomSelection, msToPixels);
         }
+
+        this.minimap.render();
     }
 
     /**
@@ -1575,18 +1740,19 @@ export class TraceRenderer {
         // so all the lines stay on the same side.
         const isFlipped = this.getHoverLabelLeft(pointerX, Math.max(...lineWidths)) < pointerX;
 
-        this.canvasContext.textBaseline = "top";
+        this.tooltipContext.font = this.font;
+        this.tooltipContext.textBaseline = "top";
 
         for (const [index, line] of lines.entries()) {
             const top = pointerY + (itemHeight * (index + 2));
             const width = lineWidths[index]!;
             const left = isFlipped ? pointerX - 1 - width : pointerX + 1;
 
-            this.canvasContext.fillStyle = this.hoverTextBackgroundColor;
-            this.canvasContext.fillRect(left, top, width, itemHeight);
+            this.tooltipContext.fillStyle = this.hoverTextBackgroundColor;
+            this.tooltipContext.fillRect(left, top, width, itemHeight);
 
-            this.canvasContext.fillStyle = this.hoverTextColor;
-            this.canvasContext.fillText(
+            this.tooltipContext.fillStyle = this.hoverTextColor;
+            this.tooltipContext.fillText(
                 line,
                 left + this.characterPixelWidth - 1,
                 top + this.spanInnerPadding
@@ -1791,10 +1957,13 @@ export class TraceRenderer {
             this.canvasElement_lostpointercapture
         );
         this.canvasElement.removeEventListener("transitionend", this.canvasElement_transitionend);
+        this.minimapElement.removeEventListener("pointerenter", this.minimapElement_pointerenter);
+        this.minimapElement.removeEventListener("pointerleave", this.minimapElement_pointerleave);
         window.removeEventListener("keydown", this.window_keydown);
         window.removeEventListener("keyup", this.window_keyup);
 
         this.stopViewAnimation();
+        this.minimap.dispose();
         this.resizeObserver.disconnect();
         this.devicePixelRatioQuery?.removeEventListener("change", this.devicePixelRatio_changed);
     }

@@ -18,6 +18,7 @@ public sealed partial class TraceViewComponent : IDisposable
         "groupSpans",
         "adjustClockSkew",
         "highlightSelfTime",
+        "showMinimap",
         "expandSpanValues",
         SELECTED_SPAN_ID_PARAMETER,
         "hiddenSpanNames",
