@@ -16,11 +16,9 @@ Available on [Docker Hub](https://hub.docker.com/r/colinbradley/nekotrace).
 
 ### In Grafana
 
-NekoTrace's trace viewer is also available inside Grafana, for traces stored in Tempo. [This image](https://hub.docker.com/r/colinbradley/nekotrace-grafana-lgtm) is [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm) with the viewer added: `docker run -p 3000:3000 -p 4317:4317 -p 4318:4318 --rm --pull=always colinbradley/nekotrace-grafana-lgtm:latest`
+NekoTrace's trace viewer is also available inside Grafana, for traces stored in Tempo. [This image](https://hub.docker.com/r/colinbradley/nekotrace-grafana-lgtm) is [grafana/otel-lgtm](https://github.com/grafana/docker-otel-lgtm) with the viewer added: `docker run -p 3000:3000 -p 4317:4317 -p 4318:4318 --rm --pull=always colinbradley/nekotrace-grafana-lgtm:latest` The image has a `dev` tag too.
 
 The viewer replaces Grafana's own trace view in Explore, Traces Drilldown and dashboards. "Grafana view" switches back for one trace, and "Use NekoTrace by default" turns the replacement off. "Full page" opens the trace on a page of its own, with a URL to share.
-
-The image has a `dev` tag too. Release tags name both versions, as `v<NekoTrace version>-lgtm<otel-lgtm version>`.
 
 ## Demo
 
