@@ -6,7 +6,6 @@
  * drawing. Set them anywhere that cascades to the element; reloadStyle picks them up.
  *
  * Most colours are light-dark() pairs, so the view follows the host's color-scheme.
- * The view is light when the host sets no color-scheme, because light is the browser's default.
  */
 
 

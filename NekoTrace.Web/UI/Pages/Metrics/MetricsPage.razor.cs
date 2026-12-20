@@ -107,11 +107,6 @@ public sealed partial class MetricsPage : IDisposable
 
     private ApexChartOptions<HistogramItem> HistogramChartOptions { get; } = new();
 
-    public void Dispose()
-    {
-        this.BrowserTheme.Changed -= this.BrowserTheme_Changed;
-    }
-
     protected override void OnInitialized()
     {
         base.OnInitialized();
@@ -190,6 +185,11 @@ public sealed partial class MetricsPage : IDisposable
     private void ShowScopeName_Input(ChangeEventArgs e)
     {
         this.Navigation.NavigateTo(this.Navigation.GetUriWithQueryParameter(nameof(this.ShowScopeName), (bool)e.Value!));
+    }
+
+    public void Dispose()
+    {
+        this.BrowserTheme.Changed -= this.BrowserTheme_Changed;
     }
 
     private sealed record HistogramItem(ulong Count, double Bound);
