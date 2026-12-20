@@ -1,8 +1,15 @@
 name: Docker CI
 
+# On main, builds and pushes the :dev and :<sha> images that publish.yml later retags.
+# On pull requests, only builds them, so a broken image shows up before merge.
 on:
   push:
     branches: ["main"]
+  pull_request:
+
+# Nothing here uses the GitHub token beyond checkout; Docker Hub has its own credentials.
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -13,7 +20,9 @@ jobs:
         with:
           lfs: true
 
-      - uses: docker/login-action@v4.8.0
+      # Pull requests don't push, and a fork's pull request has no secrets to log in with.
+      - if: github.event_name == 'push'
+        uses: docker/login-action@v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PAT }}
@@ -22,7 +31,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          push: true
+          push: ${{ github.event_name == 'push' }}
           tags: |
             colinbradley/nekotrace:${{ github.sha }}
             colinbradley/nekotrace:dev
@@ -32,7 +41,7 @@ jobs:
           context: .
           file: ./NekoTrace.Grafana/Dockerfile
           build-args: SOURCE_REVISION=${{ github.sha }}
-          push: true
+          push: ${{ github.event_name == 'push' }}
           tags: |
             colinbradley/nekotrace-grafana-lgtm:${{ github.sha }}
             colinbradley/nekotrace-grafana-lgtm:dev
