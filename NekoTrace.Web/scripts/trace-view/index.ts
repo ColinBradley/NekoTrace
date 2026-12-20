@@ -29,8 +29,6 @@ export class TraceViewElement extends HTMLElement {
 
     private controlsElement?: HTMLElement;
     private canvasElement?: HTMLCanvasElement;
-    private minimapElement?: HTMLCanvasElement;
-    private tooltipElement?: HTMLCanvasElement;
     private detailsElement?: HTMLElement;
 
     private renderer?: TraceRenderer;
@@ -103,34 +101,20 @@ export class TraceViewElement extends HTMLElement {
             this.canvasElement = document.createElement("canvas");
             this.canvasElement.className = "trace-view-canvas";
 
-            this.minimapElement = document.createElement("canvas");
-            this.minimapElement.className = "trace-view-minimap";
-
-            this.tooltipElement = document.createElement("canvas");
-            this.tooltipElement.className = "trace-view-tooltip";
-
-            const graph = document.createElement("div");
-            graph.className = "trace-view-graph";
-            graph.append(this.canvasElement, this.minimapElement, this.tooltipElement);
-
             this.detailsElement = document.createElement("div");
             this.detailsElement.className = "trace-view-span-details";
 
             // The grid sits one level in because a container query styles descendants, not the container.
             const layout = document.createElement("div");
             layout.className = "trace-view-layout";
-            layout.append(this.controlsElement, graph, this.detailsElement);
+            layout.append(this.controlsElement, this.canvasElement, this.detailsElement);
 
             this.append(layout);
         } else {
             this.controlsElement.replaceChildren();
         }
 
-        this.renderer = new TraceRenderer(
-            this.canvasElement!,
-            this.minimapElement!,
-            this.tooltipElement!
-        );
+        this.renderer = new TraceRenderer(this.canvasElement!);
         this.renderer.setSpanColorSelector(this.spanColorSelector);
         this.renderer.setActiveSpanChangedCallback(span => this.details!.setSpan(span));
         this.renderer.setSelectedSpanChangedCallback(

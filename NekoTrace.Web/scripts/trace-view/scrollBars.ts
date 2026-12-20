@@ -26,7 +26,7 @@ export interface ScrollView {
 
 /**
  * The scroll bars drawn over the edges of the trace view's canvas.
- * A bar shows only while the pointer is over the canvas or the minimap,
+ * A bar shows only while the pointer is over the canvas,
  * and only when there is something to scroll to.
  * Pointer positions are in device pixels.
  */
