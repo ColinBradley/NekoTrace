@@ -68,15 +68,8 @@ Markdown: put each paragraph, list item and table row on one line, however long 
 
 Adhere to machine line ending choices. Windows line endings are probably CRLF. It'll all get stored as LF anyway.
 
-## Comments
+## Comments and docs
 
-Comment the non-obvious **why**: a constraint, a footgun, a decision the next person would otherwise undo. Nothing else.
+Follow [docs/writing.md](docs/writing.md) whenever you write or change a comment, a doc comment or Markdown. Read it before you start, and finish every piece of work with the writing pass it describes, ideally run by a sub-agent that starts without your context.
 
-Delete a comment if it does any of these:
-
-- Restates what the code already says.
-- Justifies a convention already written down here.
-- Narrates the decision — alternatives weighed, what was considered and rejected, why one approach beats another.
-- Editorialises: "worth knowing", "earns its place", "unusually well placed".
-
-A doc comment on a type or member is for someone calling it, not for someone reviewing the choice to write it. If it reads as reasoning rather than as information needed to change the code safely, it goes.
+In short: say what the reader needs to use the code or change it safely, and nothing else. Leave out what the code already says, how a decision was reached, and measurements that go stale.
