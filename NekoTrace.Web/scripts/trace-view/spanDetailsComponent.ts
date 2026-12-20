@@ -140,7 +140,9 @@ export class SpanDetailsComponent {
             ...createRow("Start", "duration", formatDuration(span.adjustedStartTimeMs - this.traceStartMs)),
             ...createRow("Duration", "duration", span.durationText),
             ...(span.children.length > 0 ? createRow("Self time", "duration", getSelfTimeText(span)) : []),
-            ...createRow("Performance", "performance", this.getPerformanceText(span)),
+            ...(this.settings.maxSpanDurationMsByName === undefined
+                ? []
+                : createRow("Performance", "performance", this.getPerformanceText(span))),
             ...createRow("Kind", "kind", getSpanKindName(span.kind)),
             ...createRow("Parent", "parent", span.parent?.name ?? "")
         );

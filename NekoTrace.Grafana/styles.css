@@ -1,0 +1,127 @@
+/*
+ * Styles for the page around the viewer, and overrides for the Grafana global styles that don't suit the viewer.
+ * The colours are custom properties, which scripts/theme.ts sets from the Grafana theme.
+ */
+
+.nekotrace-page {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min-content minmax(0, 1fr);
+    min-height: 0;
+}
+
+/*
+ * Hides Grafana's own view while NekoTrace's view is shown.
+ * The elements of Grafana's view stay in the page, because React still owns them.
+ */
+[data-nekotrace-replaced] > :not(.nekotrace-inline) {
+    display: none;
+}
+
+/*
+ * Hides Grafana's trace view until this plugin's controls are in the view's header.
+ * Otherwise, Grafana's view would be seen before NekoTrace replaces it.
+ * Grafana draws the view first and the controls later.
+ * In some panels the controls never appear, such as a panel that hides the header's details.
+ * The animation's end shows Grafana's view in those panels.
+ */
+[data-nekotrace-default] [data-testid="data-testid panel content"]:has(header[class*="TracePageHeader"]):not(:has(.nekotrace-actions)) {
+    animation: nekotrace-wait 1s step-end;
+}
+
+@keyframes nekotrace-wait {
+    from {
+        opacity: 0;
+    }
+}
+
+.nekotrace-inline {
+    height: 100%;
+}
+
+/* Some panels take the height of their contents, so the viewer has no height to fill there. */
+.nekotrace-inline.nekotrace-own-height {
+    height: 75vh;
+}
+
+.nekotrace-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.nekotrace-page [hidden] {
+    display: none;
+}
+
+.nekotrace-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: .25em 1.5em;
+    padding: .5em 1em;
+    border-bottom: 1px solid var(--nekotrace-border-color);
+}
+
+    .nekotrace-header dl {
+        display: flex;
+        flex: 1 1 35em;
+        flex-wrap: wrap;
+        gap: .25em 1.5em;
+        min-width: 0;
+        margin: 0;
+    }
+
+        .nekotrace-header dl > div {
+            display: flex;
+            gap: .5em;
+            white-space: nowrap;
+        }
+
+        .nekotrace-header .nekotrace-services {
+            flex: 1 1 10em;
+            min-width: 0;
+        }
+
+    .nekotrace-header dt {
+        color: var(--nekotrace-label-color);
+        font-weight: normal;
+    }
+
+    .nekotrace-header dd {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .nekotrace-errors dd {
+        color: var(--nekotrace-error-color);
+    }
+
+    .nekotrace-header label {
+        display: flex;
+        align-items: center;
+        gap: .5em;
+        margin: 0;
+    }
+
+.nekotrace-message {
+    padding: 2em;
+    text-align: center;
+}
+
+.nekotrace-header button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--nekotrace-link-color);
+}
+
+.nekotrace-page a:not(.icon-button) {
+    color: var(--nekotrace-link-color);
+}
+
+.nekotrace-page neko-trace-view :is(.copy-button, .icon-button, hint-content) {
+    background-color: var(--nekotrace-button-background);
+}

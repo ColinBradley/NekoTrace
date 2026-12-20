@@ -26,3 +26,13 @@ jobs:
           tags: |
             colinbradley/nekotrace:${{ github.sha }}
             colinbradley/nekotrace:dev
+
+      - uses: docker/build-push-action@v7.3.0
+        with:
+          context: .
+          file: ./NekoTrace.Grafana/Dockerfile
+          build-args: SOURCE_REVISION=${{ github.sha }}
+          push: true
+          tags: |
+            colinbradley/nekotrace-grafana-lgtm:${{ github.sha }}
+            colinbradley/nekotrace-grafana-lgtm:dev

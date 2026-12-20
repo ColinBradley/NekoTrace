@@ -32,9 +32,11 @@ A TypeScript change never needs the app restarted. In Development, `MapStaticAss
 
 ## Architecture
 
-Three .NET projects: `NekoTrace.Web`, `NekoTrace.Cli` and `NekoTrace.Tests` covering both. The app itself is an in-memory OpenTelemetry collector plus a Blazor Server UI for browsing what it collected. No database, no external dependencies.
+Three .NET projects: `NekoTrace.Web`, `NekoTrace.Cli` and `NekoTrace.Tests` covering both. A fourth, `NekoTrace.Grafana`, holds no .NET code. The app itself is an in-memory OpenTelemetry collector plus a Blazor Server UI for browsing what it collected. No database, no external dependencies.
 
 `NekoTrace.Cli` builds `NekoTrace.Cli`, a thin HTTP client over the web app's read API — it references nothing of `NekoTrace.Web` and analyses nothing itself, so a change to the analysis engine reaches it without being touched.
+
+`NekoTrace.Grafana` is a Grafana app plugin that shows Tempo traces in the trace viewer. Its Dockerfile builds an image of `grafana/otel-lgtm` with the plugin added. The plugin compiles its own copy of `NekoTrace.Web/scripts/trace-view/`, so a change to the viewer reaches both hosts and needs checking in both. To try it, build the project, then run the image with `NekoTrace.Grafana/dist` mounted over `/otel-lgtm/grafana/data/plugins-bundled/nekotrace-app`.
 
 **Two web hosts, one process.** `Program.cs` builds *two* independent `WebApplication`s on separate `Task`s:
 

@@ -9,6 +9,7 @@
 
 /NekoTrace.Web/wwwroot/js
 /NekoTrace.Web/.config/dotnet-tools.json
+/NekoTrace.Grafana/dist
 
 /[Pp]ublish/
 /artifacts

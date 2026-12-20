@@ -1,0 +1,11 @@
+{
+  "extends": "../NekoTrace.Web/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "obj/js"
+  },
+  "include": [
+    "scripts/**/*"
+  ],
+  "exclude": []
+}
