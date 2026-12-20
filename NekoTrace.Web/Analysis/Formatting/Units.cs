@@ -3,12 +3,19 @@ namespace NekoTrace.Web.Analysis.Formatting;
 using System.Globalization;
 
 /// <summary>
-/// Renders times the way the rest of NekoTrace does — <c>SpanData.DurationText</c>'s µs/ms/s scale — but for
-/// the loose milliseconds the analysis types deal in rather than for a span.
+/// Formats times, counts and percentages for the analysis renderings.
 /// </summary>
+/// <remarks>
+/// <see cref="Duration"/> uses the same µs, ms and s scale as <c>SpanData.DurationText</c>,
+/// so durations read the same here as in the rest of NekoTrace.
+/// It takes a number of milliseconds rather than a span.
+/// </remarks>
 internal static class Units
 {
-    /// <summary>A duration, at three significant figures or so, with its unit attached.</summary>
+    /// <summary>
+    /// Formats a duration given in milliseconds, rounded to about three significant figures.
+    /// The unit is µs, ms, s or m, whichever suits the size of the value, and is attached to the number.
+    /// </summary>
     public static string Duration(double milliseconds) =>
         milliseconds switch
         {
@@ -19,18 +26,21 @@ internal static class Units
             _ => Math.Round(milliseconds, 1).ToString(CultureInfo.InvariantCulture) + "ms",
         };
 
-    /// <summary>An offset from the start of the trace, signed so it cannot be read as a duration.</summary>
+    /// <summary>
+    /// Formats an offset from the start of the trace, with a leading <c>+</c> so it can't be mistaken for a duration.
+    /// An offset of zero or less prints as <c>+0</c>.
+    /// </summary>
     public static string Offset(double milliseconds) =>
         milliseconds <= 0 ? "+0" : "+" + Duration(milliseconds);
 
     /// <summary>
-    /// Bare milliseconds, no unit and no grouping, for <see cref="FlatFormatter"/>'s numeric columns.
+    /// Formats milliseconds as a bare number, with no unit and no grouping separator.
+    /// It is for <see cref="FlatFormatter"/>'s numeric columns, whose names state the unit.
     /// </summary>
     /// <remarks>
-    /// <see cref="Duration"/> is for reading and picks a unit per value, which is exactly what stops the
-    /// column being sortable: <c>340ms</c> sorts above <c>1.2s</c> under every numeric sort there is. A format
-    /// whose whole purpose is being fed to <c>sort</c> and <c>awk</c> prints one unit and says which in the
-    /// column name.
+    /// The columns keep to one unit so that <c>sort</c> and <c>awk</c> can compare the values as numbers.
+    /// <see cref="Duration"/> picks a unit per value, so its output sorts wrongly.
+    /// For example, <c>340ms</c> sorts above <c>1.2s</c>.
     /// </remarks>
     public static string Milliseconds(double value) =>
         value.ToString("0.###", CultureInfo.InvariantCulture);
@@ -41,20 +51,18 @@ internal static class Units
     public static string Count(int value) =>
         value.ToString("N0", CultureInfo.InvariantCulture);
 
-    /// <summary>A count with no grouping separator, for the flat format's columns.</summary>
+    /// <summary>Formats a count with no grouping separator, for <see cref="FlatFormatter"/>'s columns.</summary>
     public static string Number(int value) =>
         value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// An absolute timestamp, always UTC and always ISO 8601.
+    /// Formats an absolute timestamp in UTC, as ISO 8601 with milliseconds.
     /// </summary>
     /// <remarks>
-    /// The read API converts to no other zone and offers no way to ask it to. Nothing here has a browser to
-    /// ask, so a zone could only come from the host — which in a container means nothing — or from a caller
-    /// that already knows the zone and can therefore convert perfectly well itself. Zone rules also change,
-    /// and a server carrying a stale tzdata is worse than one that never claims to know. The UI's
-    /// browser-zone rule is about rendering to a person; this is not that.
-    /// The format round trips into the <c>startedAfter</c> and <c>startedBefore</c> filters unchanged.
+    /// The output is always UTC because the server can't know the reader's time zone.
+    /// The host's zone means nothing in a container.
+    /// A caller that knows its own zone can convert the timestamp itself.
+    /// The output can be passed unchanged to the <c>startedAfter</c> and <c>startedBefore</c> filters.
     /// </remarks>
     public static string Timestamp(DateTimeOffset value) =>
         value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);

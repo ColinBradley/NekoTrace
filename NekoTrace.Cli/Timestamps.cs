@@ -3,14 +3,14 @@ namespace NekoTrace.Cli;
 using System.Globalization;
 
 /// <summary>
-/// Reads the instants the time filters take, and hands the server one unambiguous spelling of them.
+/// Parses the times that the time filter options take, and converts them to UTC for the server.
 /// </summary>
 /// <remarks>
-/// Parsed here rather than passed through for two reasons. A value the server cannot read is dropped by the
-/// filter parsers without a word, so a typo would silently widen the query instead of failing; and a time with
-/// no offset on it has to be read as UTC to mean the same thing on every machine, which is the rule the rest
-/// of this API follows. Normalising to <c>…Z</c> before sending settles both, and
-/// it is the same shape every NekoTrace timestamp is printed in, so output feeds back in unchanged.
+/// The CLI parses the times itself because the server ignores a time it cannot parse, without an error.
+/// Without the check here, a typo would widen the query instead of failing.
+/// A time without an offset is read as UTC, as everywhere else in the API.
+/// The result is in the <c>…Z</c> form that NekoTrace prints timestamps in,
+/// so a timestamp copied from the output can be passed back unchanged.
 /// </remarks>
 internal static class Timestamps
 {

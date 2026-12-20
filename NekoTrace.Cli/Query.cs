@@ -4,13 +4,14 @@ using System.Globalization;
 using System.Text;
 
 /// <summary>
-/// The query string for one request, built by adding whatever the caller asked for and nothing else.
+/// Builds the query string for one request, including its leading <c>?</c>.
 /// </summary>
 /// <remarks>
-/// Every <c>Add</c> ignores a null, which is what makes an omitted flag mean "leave it to the server" rather
-/// than "send the CLI's idea of the default". Two sets of defaults for the same option is how the two drift,
-/// and the endpoints already state theirs in <c>--help</c> because those descriptions came from the same
-/// place. Values are formatted invariantly: a query string is not a locale, whatever the machine thinks.
+/// Every <c>Add</c> skips a null or empty value,
+/// so an option the user leaves out is not sent and the server's default applies.
+/// Don't send a default from the CLI, because the <c>--help</c> descriptions state the server's defaults,
+/// and a second set of defaults would drift from them.
+/// Values are formatted with the invariant culture, so a query string means the same on every machine.
 /// </remarks>
 internal sealed class Query
 {

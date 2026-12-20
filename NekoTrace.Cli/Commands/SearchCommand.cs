@@ -3,12 +3,8 @@ namespace NekoTrace.Cli.Commands;
 using System.CommandLine;
 
 /// <summary>
-/// <c>GET api/spans</c>. The span predicate, one option per dimension.
+/// <c>GET api/spans</c>. Finds spans, with one option for each filter that the endpoint takes.
 /// </summary>
-/// <remarks>
-/// Flag shaped rather than a query language, and not a decision the CLI gets to revisit: a second language to
-/// learn is a cost paid by every caller for a case these cover.
-/// </remarks>
 internal static class SearchCommand
 {
     private static readonly string[] sKinds = ["Internal", "Server", "Client", "Producer", "Consumer"];
@@ -137,9 +133,14 @@ internal static class SearchCommand
     }
 
     /// <summary>
-    /// Checked here rather than sent on, because the server drops a kind it cannot read instead of erroring —
-    /// which would turn a typo into a search across every kind, quietly and with plausible looking results.
+    /// Returns the known span kind that matches <paramref name="value"/>, ignoring case.
+    /// Returns null when <paramref name="value"/> is empty.
+    /// Throws a <see cref="CliException"/> for an unknown kind.
     /// </summary>
+    /// <remarks>
+    /// The CLI checks the kind because the server ignores a kind it cannot parse, without an error.
+    /// Without the check, a typo would search every kind and return plausible results.
+    /// </remarks>
     private static string? Kind(string? value)
     {
         if (string.IsNullOrEmpty(value))

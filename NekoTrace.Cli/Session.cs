@@ -5,15 +5,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 
 /// <summary>
-/// One run of one subcommand: the server it talks to, the format it asked for, and anything
-/// <c>--file</c> put there on the way in.
+/// The connection to the server for one run of a subcommand.
+/// The session also holds the output format and the trace that <c>--file</c> uploaded, if any.
 /// </summary>
-/// <remarks>
-/// The whole client is here because there is not much of one. NekoTrace does the analysis; this fetches the
-/// answer and puts it on standard output without reading it. That is the point of the CLI being a thin HTTP
-/// client rather than a second copy of the engine — a trace stays where it was collected, and asking four
-/// more questions of a local server beats downloading it once.
-/// </remarks>
 internal sealed class Session : IDisposable
 {
     private readonly HttpClient mHttp;
@@ -26,7 +20,9 @@ internal sealed class Session : IDisposable
 
     public string Format { get; }
 
-    /// <summary>The trace <c>--file</c> loaded, or null when there was no <c>--file</c>.</summary>
+    /// <summary>
+    /// The id of the first trace that <c>--file</c> uploaded, or null when there was no <c>--file</c>.
+    /// </summary>
     public string? UploadedTraceId { get; private set; }
 
     public static async Task<Session> OpenAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -45,8 +41,7 @@ internal sealed class Session : IDisposable
         {
             BaseAddress = new Uri(server.GetLeftPart(UriPartial.Authority) + "/"),
 
-            // Well past anything local, but bounded: ingesting the 230,313 span trace out of a file takes
-            // real time, and a caller staring at a stalled pipe should eventually be told rather than left.
+            // Long enough to upload a very large trace, but still finite, so a stalled server is reported in the end.
             Timeout = TimeSpan.FromMinutes(10),
         };
 
@@ -61,7 +56,9 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>
-    /// The trace to work on: the one named, else the one <c>--file</c> just uploaded.
+    /// Returns the trace id to work on.
+    /// That is <paramref name="given"/> when it is not empty, and otherwise <see cref="UploadedTraceId"/>.
+    /// Throws a <see cref="CliException"/> when neither is set.
     /// </summary>
     public string RequireTraceId(string? given)
     {
@@ -78,12 +75,15 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>
-    /// Fetches one endpoint and copies the body to standard output as it arrives.
+    /// Fetches one endpoint and copies the response body to standard output as it arrives.
+    /// Returns <see cref="ExitCodes.OK"/> on success.
+    /// When the server refuses the request, writes its reason to standard error and returns
+    /// <see cref="ExitCodes.REFUSED"/>.
     /// </summary>
     /// <remarks>
-    /// Streamed rather than read into a string: flat over the 230,313 span trace is tens of megabytes, and
-    /// the caller is piping it somewhere that can start work on line one. The bytes go to the standard output
-    /// stream unaltered, so what a pipe receives is exactly what the server sent.
+    /// The body is streamed rather than read into a string, because a large trace in flat format is very long,
+    /// and whatever reads the pipe can start on the first line.
+    /// The bytes are copied unchanged, so a pipe receives exactly what the server sent.
     /// </remarks>
     public async Task<int> WriteAsync(string path, Query query, CancellationToken cancellationToken)
     {
@@ -123,14 +123,16 @@ internal sealed class Session : IDisposable
 
         filePart.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 
-        // The field name the UI's import form uses. The endpoint reads every file on the form whatever they
-        // are called, but matching it keeps the two paths the same one.
+        // "spans" is the field name that the UI's import form uses.
+        // The endpoint reads every file on the form under any field name.
+        // The file name must be sent, because the endpoint decides from it whether to decompress the file.
         form.Add(filePart, "spans", file.Name);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "api/trace-files") { Content = form };
 
-        // Which is also what tells the endpoint to answer with the ids rather than the 204 the browser's
-        // import form needs. See TraceFilesController.
+        // Asking for JSON makes the endpoint answer with the ids of the uploaded traces.
+        // Without this header, the endpoint answers 204 with no body, as the browser's import form needs.
+        // See TraceFilesController.
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         using var response = await this.SendAsync(request, cancellationToken);
@@ -155,8 +157,8 @@ internal sealed class Session : IDisposable
             );
         }
 
-        // To standard error on purpose: standard output is the answer to the command, and a note about the
-        // upload landing in the middle of it would be one line of prose in something being parsed.
+        // The upload note goes to standard error,
+        // because standard output carries only the command's answer and may be parsed.
         await Console.Error.WriteLineAsync(
             "# uploaded " + file.Name + " — trace " + string.Join(", ", ids),
             cancellationToken

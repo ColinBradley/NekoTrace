@@ -1,14 +1,14 @@
 namespace NekoTrace.Web.Analysis.Formatting;
 
 /// <summary>
-/// Shortens span ids to the shortest prefix that is still unique within one response, the way git shortens
-/// commit hashes.
+/// Shortens the span ids in one response to the shortest prefix length that keeps them all unique.
+/// Git shortens commit hashes in a similar way.
 /// </summary>
 /// <remarks>
-/// A 16 character span id repeated down a tree of a few thousand lines is a real share of the output, and
-/// none of it carries meaning. Every endpoint accepts a prefix back, so a shortened id is not a dead end.
-/// One length is used for the whole response rather than a per-id minimum, because a column of ids that are
-/// all the same width is easier to read and to explain than one where each is as short as it can be.
+/// Whole span ids take up a large share of a tree's output, and none of their characters carry meaning.
+/// The single span endpoint and <c>startAtSpanId</c> accept a prefix, so a shortened id can still be passed back.
+/// Every id in a response is cut to the same length rather than to its own minimum,
+/// because a column of ids with one width is easier to read.
 /// </remarks>
 internal sealed class SpanIdShortener
 {
@@ -21,7 +21,7 @@ internal sealed class SpanIdShortener
         mLength = length;
     }
 
-    /// <summary>Leaves ids alone. For <c>detail=full</c>, where the whole id is wanted.</summary>
+    /// <summary>Leaves every id whole. Used when <see cref="SpanRenderOptions.ShortenSpanIds"/> is off.</summary>
     public static SpanIdShortener None { get; } = new(int.MaxValue);
 
     public static SpanIdShortener For(IEnumerable<string> spanIds)

@@ -5,12 +5,13 @@ using System.CommandLine;
 internal static class CommandExtensions
 {
     /// <summary>
-    /// Wires an action that wants a <see cref="Session"/>, opening one first and turning the failures the
-    /// whole CLI shares into a message and an exit code.
+    /// Sets the command's action to open a <see cref="Session"/> and pass it to <paramref name="run"/>.
+    /// A <see cref="CliException"/> is written to standard error, and the action returns its exit code.
+    /// An <see cref="IOException"/> is written to standard error, and the action returns
+    /// <see cref="ExitCodes.REFUSED"/>.
     /// </summary>
     /// <remarks>
-    /// One place for the catch, so no command has to remember to handle a server that is not running. The
-    /// message goes to standard error rather than standard output, which belongs to the answer.
+    /// Errors go to standard error, because standard output carries only the command's answer.
     /// </remarks>
     public static void SetSessionAction(
         this Command command,

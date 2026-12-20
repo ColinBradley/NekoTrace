@@ -35,10 +35,8 @@ internal static class SpanCommand
         command.Arguments.Add(spanId);
         command.Options.Add(traceId);
 
-        // Caught by the parser rather than at request time, so `NekoTrace.Cli span <id>` fails on the spelling of
-        // the command instead of after a round trip, and so --help says which options are not optional. It is
-        // a validator rather than Required because --file supplies the same thing, and a flag marked required
-        // that is sometimes not required is worse than one that explains itself.
+        // --trace-id is required unless --file is given, because the uploaded file supplies the trace.
+        // That is why this is a validator and not Required.
         command.Validators.Add(result =>
         {
             if (result.GetValue(traceId) is not { Length: > 0 } && result.GetValue(GlobalOptions.File) is null)

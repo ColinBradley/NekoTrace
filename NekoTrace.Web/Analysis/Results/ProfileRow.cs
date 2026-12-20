@@ -1,14 +1,17 @@
 namespace NekoTrace.Web.Analysis.Results;
 
 /// <summary>
-/// One node of a <see cref="ProfileNode"/> tree with its path spelled out, so the profile can be handed over
-/// as a list rather than as nesting.
+/// One node of a <see cref="ProfileNode"/> tree with its path spelled out,
+/// so that a profile can be passed as a list instead of as nested nodes.
 /// </summary>
 /// <remarks>
-/// The JSON model for the profile endpoint, and what the flat rendering walks. A nested tree cannot be
-/// serialised safely: depth is whatever was collected, two JSON levels per node, against System.Text.Json's
-/// limit of 32. Raising that limit moves the failure from an error to a stack overflow. A caller wanting the
-/// tree back rebuilds it from <see cref="Path"/> and <see cref="Depth"/>, which are ordered depth first.
+/// Profile rows are the JSON model of the profile endpoint, and the flat rendering walks the same rows.
+/// A nested tree cannot be serialised safely,
+/// because each node adds two JSON levels and System.Text.Json allows 32.
+/// The depth of a profile is whatever was collected.
+/// Raising the serialiser's limit turns the error into a stack overflow.
+/// A caller can rebuild the tree from <see cref="Path"/> and <see cref="Depth"/>,
+/// because the rows are in depth first order.
 /// </remarks>
 internal sealed record ProfileRow
 {
@@ -34,7 +37,10 @@ internal sealed record ProfileRow
 
     public required int ErrorCount { get; init; }
 
-    /// <summary>How many distinct child subtree shapes were merged into this node.</summary>
+    /// <summary>
+    /// The number of distinct child shapes among the merged spans.
+    /// See <see cref="ProfileNode.DistinctChildShapes"/>.
+    /// </summary>
     public required int DistinctChildShapes { get; init; }
 
     public required string SlowestSpanId { get; init; }

@@ -1,11 +1,12 @@
 namespace NekoTrace.Web.Analysis.Results;
 
 /// <summary>
-/// An entry in a rendered trace tree. Either one literal span (<see cref="TreeSpan"/>) or a merged group of
-/// them (<see cref="TreeGroup"/>) — a closed pair, so anything consuming a tree can switch on the two.
+/// An entry in a rendered trace tree.
+/// An entry is either one span (<see cref="TreeSpan"/>) or a merged group of spans (<see cref="TreeGroup"/>).
+/// These are the only two kinds, so code that consumes a tree can switch on them.
 /// </summary>
 internal abstract record TreeNode
 {
-    /// <summary>Milliseconds from the start of the trace. What the tree is ordered by.</summary>
+    /// <summary>Milliseconds from the start of the trace. Siblings in the tree are ordered by this offset.</summary>
     public required double OffsetMs { get; init; }
 }

@@ -4,13 +4,14 @@ using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
 
 /// <summary>
-/// A set of <c>key=value</c> attribute pairs matched against a span, in the syntax
-/// <c>TraceFilter.SpanAttributeFilter</c> already uses — <c>key=value;key=value</c>, compared case
-/// insensitively, matching when <em>any</em> pair matches.
+/// A set of <c>key=value</c> attribute pairs matched against a span.
+/// The syntax is <c>key=value;key=value</c>, the same as <c>TraceFilter.SpanAttributeFilter</c>.
+/// A span matches when <em>any</em> pair matches.
+/// Values are compared case insensitively.
 /// </summary>
 /// <remarks>
-/// Split out so the analysis endpoints don't invent a second spelling of the thing the UI's address bar and
-/// the two config filters already use.
+/// Keep the syntax in step with <c>TraceFilter.SpanAttributeFilter</c>,
+/// so that a filter copied from the UI's address bar means the same thing to the analysis endpoints.
 /// </remarks>
 internal sealed record AttributeMatcher
 {

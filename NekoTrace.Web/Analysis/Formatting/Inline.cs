@@ -1,13 +1,14 @@
 namespace NekoTrace.Web.Analysis.Formatting;
 
 /// <summary>
-/// One line's worth of a value that may be many lines long.
+/// Fits a value that may be many lines long onto one line of output.
+/// Line breaks become <c>⏎</c> and tabs become spaces before the value is truncated.
 /// </summary>
 /// <remarks>
-/// Line breaks and tabs are folded out before truncating. In the tree that is because a value like
-/// <c>error.stack</c> is many lines long and one of those landing mid-tree destroys the indentation carrying
-/// the structure; in <see cref="FlatFormatter"/> it is load bearing, since a stray newline would split one
-/// span across two lines and a stray tab would shift every field after it into the wrong column.
+/// In <see cref="TextFormatter"/>'s tree, a multi-line value such as <c>error.stack</c> would break the indentation
+/// that shows the tree's structure.
+/// In <see cref="FlatFormatter"/>, a newline would split one span across two lines.
+/// A tab there would shift every later field into the wrong column.
 /// </remarks>
 internal static class Inline
 {

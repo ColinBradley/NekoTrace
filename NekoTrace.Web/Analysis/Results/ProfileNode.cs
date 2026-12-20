@@ -16,10 +16,14 @@ internal sealed record ProfileNode
 
     public required int ErrorCount { get; init; }
 
-    /// <summary>The slowest span merged into this node, so the raw one can be fetched and read in full.</summary>
+    /// <summary>The id of the slowest span merged into this node, so that span can be fetched in full.</summary>
     public required string SlowestSpanId { get; init; }
 
-    /// <summary>How many distinct child shapes were merged. Above one, the members are not all alike.</summary>
+    /// <summary>
+    /// The number of distinct child shapes among the merged spans.
+    /// A span's child shape is the sorted list of its children's names.
+    /// Above one, the merged spans did not all call the same things.
+    /// </summary>
     public required int DistinctChildShapes { get; init; }
 
     /// <summary>Ordered by total duration, descending.</summary>

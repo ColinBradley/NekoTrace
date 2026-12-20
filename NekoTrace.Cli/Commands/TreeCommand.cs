@@ -3,7 +3,7 @@ namespace NekoTrace.Cli.Commands;
 using System.CommandLine;
 
 /// <summary>
-/// <c>GET api/traces/{id}/tree</c>. The one command where <c>--format flat</c> is the point.
+/// <c>GET api/traces/{id}/tree</c>. The literal span tree, and the command that <c>--format flat</c> is designed for.
 /// </summary>
 internal static class TreeCommand
 {
@@ -113,8 +113,6 @@ internal static class TreeCommand
                     .Add("startAtSpanId", parseResult.GetValue(startAtSpanId))
                     .Add("collapseThreshold", parseResult.GetValue(collapseThreshold))
                     .Add("expandNames", parseResult.GetValue(expandNames))
-                    // Capitalised, unlike the rest: these two are spelled the way arrangeSpans spells them in
-                    // the trace viewer's query string, so a URL from the UI transfers unchanged.
                     .Add("HiddenSpanNames", parseResult.GetValue(hiddenSpanNames))
                     .Add("HiddenSpanIds", parseResult.GetValue(hiddenSpanIds))
                     .Add("maxSpanDepth", parseResult.GetValue(maxSpanDepth))

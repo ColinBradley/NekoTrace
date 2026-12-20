@@ -6,14 +6,14 @@ using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
 
 /// <summary>
-/// Splits a set of spans' attributes into the ones every span agrees on and the ones that actually vary.
+/// Splits the attributes of a set of spans into the ones that every span shares and the ones that vary.
 /// </summary>
 /// <remarks>
-/// Ingest concatenates the resource and scope attributes onto every span (see <c>TracesRepository.ConvertSpan</c>),
-/// so <c>service.name</c>, <c>host.name</c> and <c>telemetry.sdk.*</c> are repeated once per span. Measured over
-/// the 19,379 span trace in <c>TestTraces/</c>, keys holding a single distinct value account for 37% of the
-/// file. Hoisting them into one block printed once is lossless, and it adapts by itself: <c>service.name</c>
-/// is common in a single-service trace and stays inline in a multi-service one.
+/// Ingest copies the resource and scope attributes onto every span (see <c>TracesRepository.ConvertSpan</c>).
+/// So keys such as <c>service.name</c>, <c>host.name</c> and <c>telemetry.sdk.*</c> repeat on every span.
+/// Printing the shared keys once shortens the output and loses nothing.
+/// Which keys are shared depends on the set.
+/// For example, <c>service.name</c> is shared in a single-service trace but varies in a multi-service one.
 /// </remarks>
 internal sealed record AttributeSummary
 {
@@ -62,8 +62,9 @@ internal sealed record AttributeSummary
 
         foreach (var (key, candidate) in candidates)
         {
-            // Every span has to carry the key, not just every span that mentions it. A key present on half the
-            // set with one value is not common: hoisting it would assert it of the other half as well.
+            // A key is common only when every span in the set carries it.
+            // A key that half the spans carry with one value is not common,
+            // because hoisting it would claim that value for the other half too.
             if (candidate.IsConstant && candidate.Count == spans.Count)
             {
                 common.Add(key, candidate.Value);
@@ -73,19 +74,23 @@ internal sealed record AttributeSummary
         return new AttributeSummary() { Common = common.ToImmutable(), SpanCount = spans.Count };
     }
 
-    /// <summary>The attributes of <paramref name="span"/> that this did not hoist, ordered by key.</summary>
+    /// <summary>
+    /// The attributes of <paramref name="span"/> that are not in <see cref="Common"/>, ordered by key.
+    /// </summary>
     public IEnumerable<KeyValuePair<string, object?>> Varying(SpanData span) =>
         span.Attributes
             .Where(pair => !this.Common.ContainsKey(pair.Key))
             .OrderBy(pair => pair.Key, StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether two attribute values are interchangeable. Compared by type and rendered text rather than with
-    /// <see cref="object.Equals(object?)"/>, because a value read from a trace file can be a
-    /// <see cref="System.Text.Json.JsonElement"/> — see <c>AttributeValueJsonConverter</c> — and that has no
-    /// value equality, so two identical OTLP ArrayValues out of the same file would otherwise never hoist.
-    /// The type check keeps the long <c>1</c> and the string <c>"1"</c> apart, which matters because the JSON
-    /// format emits the hoisted value typed.
+    /// Whether two attribute values count as the same value for hoisting.
+    /// The values are compared by type and rendered text, not with <see cref="object.Equals(object?)"/>.
+    /// A value read from a trace file can be a <see cref="System.Text.Json.JsonElement"/>
+    /// (see <c>AttributeValueJsonConverter</c>), and <see cref="System.Text.Json.JsonElement"/> has no value equality.
+    /// With <see cref="object.Equals(object?)"/>,
+    /// two identical OTLP ArrayValues from the same file would never be hoisted.
+    /// The type check keeps the long <c>1</c> apart from the string <c>"1"</c>,
+    /// because the JSON format emits the hoisted value with its type.
     /// </summary>
     private static bool RendersTheSame(object? left, object? right) =>
         (left, right) switch
