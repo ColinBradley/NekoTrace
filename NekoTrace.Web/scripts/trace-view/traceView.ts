@@ -135,7 +135,7 @@ export class TraceRenderer {
     private hiddenSpanIds = new Set<string>();
     private groupSpans = true;
     private adjustClockSkew = false;
-    private highlightSelfTime = true;
+    private highlightSelfTime = false;
     private clockGroupAttributeNames = DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES;
 
     /**

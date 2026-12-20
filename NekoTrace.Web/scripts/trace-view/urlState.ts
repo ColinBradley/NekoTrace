@@ -28,7 +28,7 @@ export function readOptionsFromUrl(): TraceViewOptions {
     return {
         groupSpans: searchParams.get(queryOptionNames.groupSpans)?.toLowerCase() !== "false",
         adjustClockSkew: searchParams.get(queryOptionNames.adjustClockSkew)?.toLowerCase() !== "false",
-        highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() !== "false",
+        highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() === "true",
         showMinimap: searchParams.get(queryOptionNames.showMinimap)?.toLowerCase() !== "false",
         expandSpanValues: searchParams.get(queryOptionNames.expandSpanValues)?.toLowerCase() !== "false",
         selectedSpanId: searchParams.get(queryOptionNames.selectedSpanId) ?? undefined,

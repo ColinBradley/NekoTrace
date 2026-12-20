@@ -20,7 +20,7 @@ export class TraceOptionsComponent {
 
         this.highlightSelfTimeComponent = createCheckbox(
             "Highlight Self Time",
-            checked => writeUrlParameter(queryOptionNames.highlightSelfTime, checked ? undefined : "false")
+            checked => writeUrlParameter(queryOptionNames.highlightSelfTime, checked ? "true" : undefined)
         );
 
         this.showMinimapComponent = createCheckbox(
