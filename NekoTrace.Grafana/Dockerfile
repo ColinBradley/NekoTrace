@@ -6,7 +6,7 @@
 # publish.yml reads the version from the ARG line, to put it in the release tag.
 ARG LGTM_VERSION=0.44.0
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute-amd64 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.101-resolute-amd64 AS build
 ARG SOURCE_REVISION
 WORKDIR /src
 COPY ["Directory.Packages.props", "Directory.Build.props", ".editorconfig", "./"]
