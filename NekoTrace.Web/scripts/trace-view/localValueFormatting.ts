@@ -11,6 +11,10 @@ function formatNumber(value: number, maximumFractionDigits: number): string {
     return formatter.format(value);
 }
 
+export function formatCount(value: number): string {
+    return formatNumber(value, 0);
+}
+
 /** Picks a unit that keeps the number readable, the way a duration column wants rather than a sort does. */
 export function formatDuration(durationMs: number): string {
     if (durationMs < 0) {

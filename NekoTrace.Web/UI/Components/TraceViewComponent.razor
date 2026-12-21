@@ -1,4 +1,6 @@
-﻿@{
+﻿@using NekoTrace.Web.Utilities
+
+@{
     var trace = this.Trace;
     if (trace is null)
     {
@@ -18,41 +20,54 @@
     scripts/trace-view. What stays here belongs to this app rather than to looking at a trace.
 *@
 <div class="trace @(this.IsSmallMode ? "small" : "full")">
-    @if (!this.IsSmallMode)
-    {
-        <h1>
-            <a href="/">Traces</a> / @(trace.RootSpan?.Name ?? trace.Id)
+    <div class="header">
+        <h1 title="@(trace.RootSpan?.Name ?? trace.Id)">
+            @(trace.RootSpan?.Name ?? trace.Id)
         </h1>
-    }
 
-    <div class="commands inline-controls">
-        @if (this.IsSmallMode)
+        @if (trace.HasError)
         {
-            <a href="@this.FullViewUri">
-                Full View
-            </a>
+            <span class="trace-error-true">
+                Error
+            </span>
         }
 
-        <a href="/api/trace-files?traceId=@Uri.EscapeDataString(this.TraceId)"
-           download>
-            Export
-        </a>
+        <span class="summary">
+            @Durations.Format(trace.Duration) · @($"{trace.Spans.Length:N0}") spans · @this.BrowserTimeZone.FormatDateUnlessToday(trace.Start) @this.BrowserTimeZone.FormatTimeOfDay(trace.Start)
+        </span>
 
-        <button @onclick="this.RemoveButton_Click"
-                class="danger">
-            Delete
-        </button>
+        <div class="commands">
+            @if (this.IsSmallMode)
+            {
+                <a href="@this.FullViewUri"
+                   class="button quiet">
+                    Full view
+                </a>
+            }
 
-        @if (this.IsSmallMode)
-        {
-            <a href="@this.Navigation.GetUriWithQueryParameter("TraceId", (string?)null)"
-               class="close">
-                Close
+            <a href="/api/trace-files?traceId=@Uri.EscapeDataString(this.TraceId)"
+               class="button quiet"
+               download>
+                Export
             </a>
-        }
+
+            <button @onclick="this.RemoveButton_Click"
+                    class="quiet danger">
+                Delete
+            </button>
+
+            @if (this.IsSmallMode)
+            {
+                <a href="@this.Navigation.GetUriWithQueryParameter("TraceId", (string?)null)"
+                   class="button quiet close"
+                   title="Close"
+                   aria-label="Close">
+                    ×
+                </a>
+            }
+        </div>
     </div>
 
     <neko-trace-view @ref="this.TraceViewElement"
-                     data-span-color-selector="@this.EffectiveSpanColorSelector"
                      data-span-name-href="/spans/{name}"></neko-trace-view>
 </div>

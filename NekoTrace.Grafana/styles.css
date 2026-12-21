@@ -118,7 +118,7 @@
     color: var(--nekotrace-link-color);
 }
 
-.nekotrace-page a:not(.icon-button) {
+.nekotrace-page a:not(.icon-button, .command-button) {
     color: var(--nekotrace-link-color);
 }
 

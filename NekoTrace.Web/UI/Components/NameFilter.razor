@@ -1,0 +1,36 @@
+<div class="name-options">
+	@* QuickGrid focuses the element marked autofocus when it opens a column's options. *@
+	<input type="search"
+		   placeholder="Filter names"
+		   aria-label="Filter names"
+		   autocomplete="off"
+		   spellcheck="false"
+		   autofocus
+		   @bind="this.FilterText"
+		   @bind:event="oninput" />
+
+	@foreach (var (name, count) in this.Names)
+	{
+		var isIncluded = this.IsIncluded(name);
+
+		<div class="name-toggle @(isIncluded ? null : "excluded") @(this.MatchesFilter(name) ? null : "filtered-out")">
+			<a href="@this.GetToggleUri(name)" class="toggler">
+				<input type="checkbox" checked="@isIncluded" />
+			</a>
+			<a href="@this.GetShowOnlyUri(name)"
+			   title="Show only this name">
+				@name
+			</a>
+			<span class="count">
+				@($"{count:N0}")
+			</span>
+		</div>
+	}
+
+	@if (!this.Names.Any(n => this.MatchesFilter(n.Name)))
+	{
+		<p>
+			No names match.
+		</p>
+	}
+</div>

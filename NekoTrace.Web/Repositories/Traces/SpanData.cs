@@ -1,5 +1,6 @@
 ﻿namespace NekoTrace.Web.Repositories.Traces;
 
+using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 using static OpenTelemetry.Proto.Trace.V1.Span.Types;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
@@ -38,19 +39,7 @@ public sealed record SpanData
 
     public TimeSpan Duration => this.EndTime - this.StartTime;
 
-    public string DurationText
-    {
-        get
-        {
-            var durationMs = this.Duration.TotalMilliseconds;
-            return durationMs switch
-            {
-                < 1 => Math.Round(durationMs * 1000, 1) + "µs",
-                >= 1000 => Math.Round(durationMs / 1000, 2) + "s",
-                _ => Math.Round(durationMs, 1) + "ms",
-            };
-        }
-    }
+    public string DurationText => Durations.Format(this.Duration);
 
     internal object? TryGetAttributeValue(string key) =>
         this.Attributes.TryGetValue(key, out var value) ? value : null;

@@ -6,11 +6,11 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
 using Microsoft.JSInterop;
 using NekoTrace.Web.Repositories.Traces;
+using NekoTrace.Web.Services;
 using System.Collections.Immutable;
 
 public sealed partial class TraceViewComponent : IDisposable
 {
-    public const string DEFAULT_SPAN_COLOR_SELECTOR = "otel.library.name";
     public const string SELECTED_SPAN_ID_PARAMETER = "selectedSpanId";
 
     private static readonly ImmutableArray<string> sTraceViewOptionParameters =
@@ -19,6 +19,7 @@ public sealed partial class TraceViewComponent : IDisposable
         "adjustClockSkew",
         "highlightSelfTime",
         "showMinimap",
+        "SpanColorSelector",
         "expandSpanValues",
         SELECTED_SPAN_ID_PARAMETER,
         "hiddenSpanNames",
@@ -33,13 +34,13 @@ public sealed partial class TraceViewComponent : IDisposable
     public required string TraceId { get; set; }
 
     [Parameter]
-    public string? SpanColorSelector { get; set; }
-
-    [Parameter]
     public bool IsSmallMode { get; set; }
 
     [Inject]
     public required TracesRepository TracesRepo { get; set; }
+
+    [Inject]
+    public required BrowserTimeZone BrowserTimeZone { get; set; }
 
     [Inject]
     public required IJSRuntime JSRuntime { get; set; }
@@ -55,9 +56,6 @@ public sealed partial class TraceViewComponent : IDisposable
         this.TraceId is null
             ? null
             : this.TracesRepo.TryGetTrace(this.TraceId);
-
-    private string EffectiveSpanColorSelector =>
-        this.SpanColorSelector ?? DEFAULT_SPAN_COLOR_SELECTOR;
 
     private string FullViewUri
     {
@@ -79,6 +77,7 @@ public sealed partial class TraceViewComponent : IDisposable
         base.OnInitialized();
 
         this.Navigation.LocationChanged += this.Navigation_LocationChanged;
+        this.BrowserTimeZone.Changed += this.StateHasChanged;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -187,6 +186,7 @@ public sealed partial class TraceViewComponent : IDisposable
     public void Dispose()
     {
         this.Navigation.LocationChanged -= this.Navigation_LocationChanged;
+        this.BrowserTimeZone.Changed -= this.StateHasChanged;
 
         mSelfReference?.Dispose();
     }

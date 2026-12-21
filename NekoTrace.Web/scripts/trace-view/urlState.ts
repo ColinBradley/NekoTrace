@@ -4,6 +4,10 @@ export interface TraceViewOptions {
     readonly highlightSelfTime: boolean;
     readonly showMinimap: boolean;
     readonly expandSpanValues: boolean;
+
+    /** The attribute that spans are coloured by, or undefined for the host's default. */
+    readonly spanColorSelector?: string;
+
     readonly selectedSpanId?: string;
     readonly hiddenSpanNames: Set<string>;
     readonly hiddenSpanIds: Set<string>;
@@ -16,6 +20,7 @@ export const queryOptionNames = {
     highlightSelfTime: "highlightSelfTime",
     showMinimap: "showMinimap",
     expandSpanValues: "expandSpanValues",
+    spanColorSelector: "SpanColorSelector",
     selectedSpanId: "selectedSpanId",
     hiddenSpanNames: "hiddenSpanNames",
     hiddenSpanIds: "hiddenSpanIds",
@@ -31,6 +36,7 @@ export function readOptionsFromUrl(): TraceViewOptions {
         highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() === "true",
         showMinimap: searchParams.get(queryOptionNames.showMinimap)?.toLowerCase() !== "false",
         expandSpanValues: searchParams.get(queryOptionNames.expandSpanValues)?.toLowerCase() !== "false",
+        spanColorSelector: searchParams.get(queryOptionNames.spanColorSelector) || undefined,
         selectedSpanId: searchParams.get(queryOptionNames.selectedSpanId) ?? undefined,
         hiddenSpanNames: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanNames))),
         hiddenSpanIds: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanIds))),
@@ -38,10 +44,17 @@ export function readOptionsFromUrl(): TraceViewOptions {
     };
 }
 
+/**
+ * Reads a list of values separated by "|".
+ * A "|" or "\" inside a value has a "\" before it. NameList.cs reads and writes the same format.
+ */
 export function splitFilterValue(value: string | null | undefined): string[] {
-    return value === null || value === undefined || value === ""
-        ? []
-        : value.split("|").filter(v => v.length > 0);
+    return (value?.match(/(?:\\[|\\]|[^|])+/g) ?? [])
+        .map(v => v.replace(/\\([|\\])/g, "$1"));
+}
+
+function joinFilterValues(values: readonly string[]): string {
+    return values.map(v => v.replace(/[|\\]/g, "\\$&")).join("|");
 }
 
 /**
@@ -74,7 +87,7 @@ export function buildUrlWithAddedFilterValue(name: string, added: string): strin
         values.push(added);
     }
 
-    return buildUrlWithParameter(name, values.join("|"));
+    return buildUrlWithParameter(name, joinFilterValues(values));
 }
 
 /*

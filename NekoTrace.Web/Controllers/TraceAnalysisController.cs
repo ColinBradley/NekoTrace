@@ -73,9 +73,9 @@ public sealed class TraceAnalysisController : ControllerBase
                         "collapseThreshold",
                         TreeViewOptions.Default.CollapseThreshold
                     ),
-                    HiddenSpanNames = this.ReadPipeSeparated("HiddenSpanNames"),
-                    HiddenSpanIds = this.ReadPipeSeparated("HiddenSpanIds"),
-                    ExpandedNames = this.ReadPipeSeparated("expandNames"),
+                    HiddenSpanNames = this.ReadNames("HiddenSpanNames"),
+                    HiddenSpanIds = this.ReadNames("HiddenSpanIds"),
+                    ExpandedNames = this.ReadNames("expandNames"),
                     MaxDepth = this.ReadOptionalInt("maxSpanDepth"),
                     RootSpanId = this.Read("startAtSpanId"),
                 },
@@ -197,9 +197,8 @@ public sealed class TraceAnalysisController : ControllerBase
     // CurrentCulture is the caller's, and a query string is invariant however the caller's locale reads.
     private int? ReadOptionalInt(string key) => InputValues.TryParseInt32(this.Read(key));
 
-    private ImmutableHashSet<string> ReadPipeSeparated(string key) =>
-        this.Read(key)?.Split('|', StringSplitOptions.RemoveEmptyEntries).ToImmutableHashSet(StringComparer.Ordinal)
-            ?? ImmutableHashSet<string>.Empty;
+    private ImmutableHashSet<string> ReadNames(string key) =>
+        NameList.Parse(this.Read(key));
 
     private bool ReadBool(string key, bool fallback) =>
         bool.TryParse(this.Read(key), out var value) ? value : fallback;

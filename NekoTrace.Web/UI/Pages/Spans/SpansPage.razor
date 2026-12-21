@@ -1,106 +1,130 @@
 ﻿@page "/spans"
+@inherits LiveComponentBase
 
 @using Microsoft.AspNetCore.Components.QuickGrid
-@using System.Collections.Immutable
+@using NekoTrace.Web.Repositories.Traces
+@using NekoTrace.Web.Utilities
 
 <PageTitle>
 	Spans - NekoTrace
 </PageTitle>
 
-<div class="page">
-	<div class="inline-controls" style="padding: .5em;">
-		<label class="inline-control" style="align-self: center;">
-			<input type="checkbox"
-				   value="@this.RootSpansOnly"
-				   @onchange="this.RootSpansOnly_Change" />
-			<span>
-				Root only
-			</span>
-		</label>
+@{
+	SpanRepository[] filteredSpans = [.. this.FilteredSpans];
+	var totalNameCount = this.TracesRepo.SpanRepositoriesByName.Count;
+	var fastestMs = filteredSpans.Select(s => s.Durations.MinMs).DefaultIfEmpty().Min();
+	var slowestMs = filteredSpans.Select(s => s.Durations.MaxMs).DefaultIfEmpty().Max();
+	var fullBarDuration = DurationCell.GetFullBarDuration(filteredSpans.Select(s => s.AverageDuration));
+}
 
-		<label>
+<div class="page">
+	<div class="toolbar">
+		<label class="attribute-filter">
 			<span>
-				Attribute Filter
+				Attribute filter
 			</span>
+			<Hint>
+				<p>
+					Lists only the names that have a span with at least one of the given attribute key and value pairs.
+				</p>
+				<p>
+					E.g. <code>http.response.status_code=500</code>. You can delimit pairs with <code>;</code> e.g. <code>http.response.status_code=500;user.id=42</code>.
+				</p>
+			</Hint>
 			<input value="@this.SpanAttributeFilter"
+				   placeholder="http.response.status_code=500"
 				   @onchange="this.SpanAttributeFilter_Change" />
 		</label>
+
+		<label class="inline-control">
+			<input type="checkbox"
+				   checked="@(this.RootSpansOnly is true)"
+				   @onchange="this.RootSpansOnly_Change" />
+			<span>
+				Root spans only
+			</span>
+		</label>
+
+		@foreach (var filter in this.ActiveFilters)
+		{
+			<a href="@filter.ClearHref"
+			   class="button filter-chip"
+			   title="Clear this filter: @filter.Text">
+				<span class="filter-text">@filter.Text</span>
+				<span aria-hidden="true">×</span>
+			</a>
+		}
+
+		<span class="item-count">
+			@if (filteredSpans.Length == totalNameCount)
+			{
+				@($"{totalNameCount:N0} span names")
+			}
+			else
+			{
+				@($"{filteredSpans.Length:N0} of {totalNameCount:N0} span names")
+			}
+		</span>
 	</div>
 
-	<div class="spans">
-		<QuickGrid Items="this.FilteredSpans"
+	<div class="list">
+		@if (filteredSpans.Length is 0)
+		{
+			<div class="empty">
+				<h2>
+					@(totalNameCount is 0 ? "No spans just yet." : "No spans match these filters.")
+				</h2>
+			</div>
+		}
+
+		<QuickGrid Items="filteredSpans.AsQueryable()"
 				   Virtualize="true"
 				   Theme="dark"
 				   ItemKey="s => s.Name"
-				   ItemSize="28">
+				   ItemSize="28"
+				   Class="spans-grid">
 
 			<TemplateColumn Title="Name"
 							SortBy="this.SpanNameGridSort"
-							Sortable="true"
-							Align="Align.Right">
+							Sortable="true">
 				<ColumnOptions>
-					<div class="span-names">
-						@foreach (var spanRepository in this.TracesRepo.SpanRepositoriesByName.Values)
-						{
-							bool isIncluded;
-							string queryParameterName;
-							ImmutableHashSet<string> newItems;
-							if (this.ExclusiveSpanNames is null)
-							{
-								queryParameterName = nameof(this.IgnoredSpanNames);
-								isIncluded = !this.IgnoredSpanNamesSet.Contains(spanRepository.Name);
-								if (isIncluded)
-								{
-									newItems = this.IgnoredSpanNamesSet.Add(spanRepository.Name);
-								}
-								else
-								{
-									newItems = this.IgnoredSpanNamesSet.Remove(spanRepository.Name);
-								}
-							}
-							else
-							{
-								queryParameterName = nameof(this.ExclusiveSpanNames);
-								isIncluded = this.ExclusiveSpanNamesSet.Contains(spanRepository.Name);
-
-								if (isIncluded)
-								{
-									newItems = this.ExclusiveSpanNamesSet.Remove(spanRepository.Name);
-								}
-								else
-								{
-									newItems = this.ExclusiveSpanNamesSet.Add(spanRepository.Name);
-								}
-							}
-
-							var toggleHref = this.Navigation.GetUriWithQueryParameter(queryParameterName, newItems.Count is 0 ? null : string.Join('|', newItems));
-
-							<div class="span-name-toggle @(isIncluded ? "included" : "excluded")">
-								<a href="@toggleHref" class="toggler">
-									<input type="checkbox" checked="@isIncluded" />
-								</a>
-								<a href="@this.Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>([new(nameof(this.IgnoredSpanNames), null), new(nameof(this.ExclusiveSpanNames), spanRepository.Name)]))">
-									@spanRepository.Name
-								</a>
-								<span class="count">
-									@spanRepository.Spans.Count
-								</span>
-							</div>
-						}
-					</div>
+					<NameFilter Names="@this.SpanNamesWithCounts"
+								IgnoredNamesParameter="@nameof(this.IgnoredSpanNames)"
+								IgnoredNames="@this.IgnoredSpanNamesSet"
+								ExclusiveNamesParameter="@nameof(this.ExclusiveSpanNames)"
+								ExclusiveNames="@(this.ExclusiveSpanNamesSet.IsEmpty ? null : this.ExclusiveSpanNamesSet)" />
 				</ColumnOptions>
 
 				<ChildContent>
 					<a href="@($"/spans/{Uri.EscapeDataString(context.Name)}")"
+					   class="row-link"
 					   title="@context.Name">
 						@context.Name
 					</a>
 				</ChildContent>
 			</TemplateColumn>
 
+			<TemplateColumn Title="Library"
+							SortBy="this.LibraryNameGridSort"
+							Sortable="true"
+							Class="library">
+				@*
+					The row's own link covers the whole row, so a tooltip only appears on an element that is on top of that link.
+					The element is a link to the same page, because a click on it doesn't reach the row's own link.
+				*@
+				<a href="@($"/spans/{Uri.EscapeDataString(context.Name)}")"
+				   class="library-names"
+				   tabindex="-1"
+				   title="@string.Join(", ", context.LibraryNames)">
+					@string.Join(", ", context.LibraryNames)
+				</a>
+			</TemplateColumn>
+
 			<PropertyColumn Title="Spans"
 							Property="@(t => t.Spans.Count)"
-							Sortable="true" />
+							Format="N0"
+							Sortable="true"
+							Align="Align.Right" />
 
 			<TemplateColumn Title="Errors"
 							SortBy="this.SpanErrorGridSort"
@@ -111,32 +135,40 @@
 						<label>
 							<input type="checkbox" @onchange="() => this.ToggleHasError(true)" checked="@(this.HasError is true)" />
 							<span>
-								True
+								With errors
 							</span>
 						</label>
 						<label>
 							<input type="checkbox" @onchange="() => this.ToggleHasError(false)" checked="@(this.HasError is false)" />
 							<span>
-								False
+								Without errors
 							</span>
 						</label>
 					</div>
 				</ColumnOptions>
 
 				<ChildContent>
-					@{
-						var errorClass = context.ErrorSpans.Count is > 0 ? "span-error-true" : "trace-error-false";
+					@if (context.ErrorSpans.Count > 0)
+					{
+						<span class="span-error-true">
+							@($"{context.ErrorSpans.Count:N0}")
+						</span>
 					}
-
-					<span class="@errorClass">
-						@context.ErrorSpans.Count
-					</span>
 				</ChildContent>
 			</TemplateColumn>
 
-			<PropertyColumn Title="Average Duration"
-							Property="@(s => s.AverageDuration)"
+			<TemplateColumn Title="Total"
+							SortBy="this.TotalDurationGridSort"
 							Sortable="true"
+							Align="Align.Right">
+				@Durations.Format(TimeSpan.FromMilliseconds(context.Durations.TotalMs))
+			</TemplateColumn>
+
+			<TemplateColumn Title="Average"
+							SortBy="this.AverageDurationGridSort"
+							Sortable="true"
+							IsDefaultSortColumn="true"
+							InitialSortDirection="SortDirection.Descending"
 							Align="Align.Right">
 				<ColumnOptions>
 					<div class="controls">
@@ -162,15 +194,53 @@
 						</label>
 					</div>
 				</ColumnOptions>
-			</PropertyColumn>
 
-			<PropertyColumn Title="Min Duration"
-							Property="@(t => t.MinDuration)"
-							Sortable="true" />
+				<ChildContent>
+					<DurationCell Duration="@context.AverageDuration"
+								  FullBarDuration="@fullBarDuration" />
+				</ChildContent>
+			</TemplateColumn>
 
-			<PropertyColumn Title="Max Duration"
-							Property="@(t => t.MaxDuration)"
-							Sortable="true" />
+			<TemplateColumn Title="Min"
+							SortBy="this.MinDurationGridSort"
+							Sortable="true"
+							Align="Align.Right">
+				@Durations.Format(context.MinDuration)
+			</TemplateColumn>
+
+			<TemplateColumn Title="p95"
+							SortBy="this.P95DurationGridSort"
+							Sortable="true"
+							Align="Align.Right">
+				@Durations.Format(TimeSpan.FromMilliseconds(context.Durations.P95Ms))
+			</TemplateColumn>
+
+			<TemplateColumn Title="Max"
+							SortBy="this.MaxDurationGridSort"
+							Sortable="true"
+							Align="Align.Right">
+				@Durations.Format(context.MaxDuration)
+			</TemplateColumn>
+
+			<TemplateColumn Title="Spread"
+							SortBy="this.TailRatioGridSort"
+							Sortable="true"
+							Class="spread">
+				<ColumnOptions>
+					<DurationSpreadKey />
+				</ColumnOptions>
+
+				<ChildContent>
+					<DurationSpread Href="@($"/spans/{Uri.EscapeDataString(context.Name)}")"
+									Count="@context.Durations.Count"
+									MinMs="@context.Durations.MinMs"
+									MedianMs="@context.Durations.MedianMs"
+									P95Ms="@context.Durations.P95Ms"
+									MaxMs="@context.Durations.MaxMs"
+									ScaleMinMs="@fastestMs"
+									ScaleMaxMs="@slowestMs" />
+				</ChildContent>
+			</TemplateColumn>
 		</QuickGrid>
 	</div>
 </div>

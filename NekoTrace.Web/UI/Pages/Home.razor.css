@@ -1,31 +1,25 @@
-﻿.page {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	grid-template-rows: auto minmax(0, 1fr);
+.import {
+	position: relative;
 }
 
-.traces {
-	grid-row: 2;
-	overflow: auto;
-	display: grid;
-	align-items: start;
-}
-
-.trace-names, .has-error-options {
-	display: flex;
-	flex-direction: column;
-	gap: .3em;
-}
-
-	.trace-names .trace-name-toggle, .has-error-options label {
-		display: flex;
-		flex-direction: row;
-		align-items: center;
-		gap: .5em;
+	.import:has(:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
 	}
 
-	.trace-names .count {
-		font-size: .8em;
-		flex-grow: 1;
-		text-align: right;
+	/* Invisible but still covering the button, because the browser only accepts files dropped on the input itself. */
+	.import input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		opacity: 0;
+		cursor: pointer;
 	}
+
+		.import input::file-selector-button {
+			cursor: pointer;
+		}
+
+.empty img {
+	max-width: 50ch;
+}

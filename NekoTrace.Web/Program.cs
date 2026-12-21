@@ -119,6 +119,22 @@ var webAppTask = Task.Run(async () =>
 
     var webApp = webAppBuilder.Build();
 
+    if (webApp.Environment.IsDevelopment())
+    {
+        // Removes the caching headers, so that a reload always gets the current files in wwwroot.
+        // MapStaticAssets compares these headers with the file as it was built,
+        // so it would otherwise answer "not modified" for a file that has changed since the build.
+        webApp.Use(
+            (context, next) =>
+            {
+                context.Request.Headers.IfNoneMatch = default;
+                context.Request.Headers.IfModifiedSince = default;
+
+                return next(context);
+            }
+        );
+    }
+
     var supportedCultures = CultureInfo
         .GetCultures(CultureTypes.SpecificCultures)
         .Select(c => c.Name)

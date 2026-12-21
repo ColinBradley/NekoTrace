@@ -1,0 +1,28 @@
+.key {
+	display: grid;
+	gap: .6em;
+	width: 300px;
+	text-align: start;
+	white-space: normal;
+}
+
+/* The lines and the dot match the ones that DurationSpread draws. */
+line {
+	stroke: var(--border-strong);
+	stroke-width: 2;
+}
+
+	line.usual {
+		stroke: var(--text-muted);
+		stroke-width: 6;
+	}
+
+circle {
+	fill: var(--accent);
+}
+
+text {
+	font-size: 12px;
+	fill: var(--text);
+	text-anchor: middle;
+}

@@ -2,6 +2,7 @@ namespace NekoTrace.Web.UI.Pages.Spans;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Services;
 using NekoTrace.Web.UI.Components;
@@ -11,10 +12,7 @@ using System.Linq;
 
 public sealed partial class SpanPage : IDisposable
 {
-    private ImmutableDictionary<string, string> mSpanAttributeFilter = ImmutableDictionary<
-        string,
-        string
-    >.Empty;
+    private AttributeMatcher mSpanAttributeFilter = AttributeMatcher.Empty;
     private string? mSpanAttributeFilterRaw;
 
     private DateTimeOffset? mStartTime;
@@ -44,8 +42,8 @@ public sealed partial class SpanPage : IDisposable
     [SupplyParameterFromQuery]
     public string? TraceId { get; set; }
 
-    [SupplyParameterFromQuery]
-    private string? SpanColorSelector { get; set; }
+    [SupplyParameterFromQuery(Name = TraceViewComponent.SELECTED_SPAN_ID_PARAMETER)]
+    private string? SelectedSpanId { get; set; }
 
     [SupplyParameterFromQuery]
     private double? DurationMinimum { get; set; }
@@ -68,47 +66,21 @@ public sealed partial class SpanPage : IDisposable
     [SupplyParameterFromQuery]
     private string? EndTime { get; set; }
 
-    private string EffectiveSpanColorSelector =>
-        this.SpanColorSelector ?? TraceViewComponent.DEFAULT_SPAN_COLOR_SELECTOR;
-
     private string? NewColumnValue { get; set; }
 
     private string[] EffectiveCustomColumns =>
        this.CustomColumns?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     private string TracesGridStyle =>
-        $"grid-template-columns: min-content minmax(15ch, 1fr) min-content min-content min-content {string.Join(' ', this.EffectiveCustomColumns.Select(_ => "min-content"))};";
+        $"grid-template-columns: min-content minmax(15ch, 1fr) min-content minmax(min-content, 9em) {string.Join(' ', this.EffectiveCustomColumns.Select(_ => "min-content"))};";
 
-    private ImmutableDictionary<string, string> ParsedSpanAttributesFilter
+    private AttributeMatcher ParsedSpanAttributeFilter
     {
         get
         {
-            if (
-                !string.Equals(
-                    this.SpanAttributeFilter,
-                    mSpanAttributeFilterRaw,
-                    StringComparison.Ordinal
-                )
-            )
+            if (!string.Equals(this.SpanAttributeFilter, mSpanAttributeFilterRaw, StringComparison.Ordinal))
             {
-                mSpanAttributeFilter = ImmutableDictionary<string, string>.Empty.AddRange(
-                    this.SpanAttributeFilter?.Split(';')
-                        .Select<string, KeyValuePair<string, string>?>(f =>
-                            f.Split('=') switch
-                            {
-                                [string k, string v] => new KeyValuePair<string, string>(
-                                    k.Trim(),
-                                    v.Trim()
-                                ),
-                                _ => null,
-                            }
-                        )
-                        .Where(p => p is not null)
-                        .Select(p => p!.Value)
-                        .DistinctBy(p => p.Key)
-                        ?? []
-                );
-
+                mSpanAttributeFilter = AttributeMatcher.Parse(this.SpanAttributeFilter);
                 mSpanAttributeFilterRaw = this.SpanAttributeFilter;
             }
 
@@ -166,6 +138,49 @@ public sealed partial class SpanPage : IDisposable
     private GridSort<SpanData> SpanHasErrorGridSort { get; } =
         GridSort<SpanData>.ByAscending(t => t.StatusCode == OpenTelemetry.Proto.Trace.V1.Status.Types.StatusCode.Error);
 
+    private GridSort<SpanData> DurationGridSort { get; } =
+        GridSort<SpanData>.ByAscending(s => s.Duration);
+
+    /// <summary>
+    /// The filters that would otherwise only be visible by opening a column's options.
+    /// </summary>
+    private IEnumerable<(string Text, string ClearHref)> ActiveFilters
+    {
+        get
+        {
+            if (this.HasError is bool hasError)
+            {
+                yield return (hasError ? "With errors" : "Without errors", this.GetUriWithout(nameof(this.HasError)));
+            }
+
+            if (this.DurationMinimum is double durationMinimum)
+            {
+                yield return (
+                    $"≥ {Durations.FormatSeconds(durationMinimum)}",
+                    this.GetUriWithout(nameof(this.DurationMinimum))
+                );
+            }
+
+            if (this.DurationMaximum is double durationMaximum)
+            {
+                yield return (
+                    $"≤ {Durations.FormatSeconds(durationMaximum)}",
+                    this.GetUriWithout(nameof(this.DurationMaximum))
+                );
+            }
+
+            if (this.EffectiveStartTime is DateTimeOffset startTime)
+            {
+                yield return ($"From {startTime:g}", this.GetUriWithout(nameof(this.StartTime)));
+            }
+
+            if (this.EffectiveEndTime is DateTimeOffset endTime)
+            {
+                yield return ($"Until {endTime:g}", this.GetUriWithout(nameof(this.EndTime)));
+            }
+        }
+    }
+
     private ImmutableList<SpanData> Spans =>
         this.TracesRepo.SpanRepositoriesByName.TryGetValue(this.SpanName, out var spanRepository)
             ? spanRepository.Spans
@@ -198,30 +213,13 @@ public sealed partial class SpanPage : IDisposable
     {
         if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
         {
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
 
             await Task.Delay(500);
 
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);
         }
-    }
-
-    private void SpanColorSelector_Change(ChangeEventArgs e)
-    {
-        var newValue = e.Value as string;
-        if (
-            string.IsNullOrWhiteSpace(newValue)
-            || newValue is TraceViewComponent.DEFAULT_SPAN_COLOR_SELECTOR
-        )
-        {
-            newValue = null;
-        }
-
-        this.Navigation.NavigateTo(
-            this.Navigation.GetUriWithQueryParameter(nameof(this.SpanColorSelector), newValue),
-            replace: true
-        );
     }
 
     private void DurationMinimum_Change(ChangeEventArgs e)
@@ -343,23 +341,19 @@ public sealed partial class SpanPage : IDisposable
         );
     }
 
-    private bool SpanPassesFilter(SpanData span)
-    {
-        var parsedSpanAttributesFilter = this.ParsedSpanAttributesFilter;
-        if (parsedSpanAttributesFilter.Count is 0)
-        {
-            return true;
-        }
+    /// <summary>
+    /// Whether the span is selected in the trace that is open.
+    /// Closing the trace leaves the selected span in the URL, so the trace is checked too.
+    /// </summary>
+    private bool IsOpen(SpanData span) =>
+        string.Equals(span.TraceId, this.TraceId, StringComparison.Ordinal)
+        && string.Equals(span.Id, this.SelectedSpanId, StringComparison.Ordinal);
 
-        return parsedSpanAttributesFilter.Any(filterPair =>
-            span.Attributes.TryGetValue(filterPair.Key, out var spanAttributeValue)
-            && string.Equals(
-                filterPair.Value,
-                spanAttributeValue?.ToString(),
-                StringComparison.OrdinalIgnoreCase
-            )
-        );
-    }
+    private bool SpanPassesFilter(SpanData span) =>
+        this.ParsedSpanAttributeFilter.IsEmpty || this.ParsedSpanAttributeFilter.Matches(span);
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

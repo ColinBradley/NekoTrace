@@ -2,6 +2,7 @@ namespace NekoTrace.Web.UI.Pages;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Services;
 using NekoTrace.Web.UI.Components;
@@ -43,9 +44,6 @@ public sealed partial class Home : IDisposable
     private bool? HasError { get; set; }
 
     [SupplyParameterFromQuery]
-    private string? SpanColorSelector { get; set; }
-
-    [SupplyParameterFromQuery]
     private string? IgnoredTraceNames { get; set; }
 
     [SupplyParameterFromQuery]
@@ -65,14 +63,11 @@ public sealed partial class Home : IDisposable
 
     private string? NewColumnValue { get; set; }
 
-    private string EffectiveSpanColorSelector =>
-        this.SpanColorSelector ?? TraceViewComponent.DEFAULT_SPAN_COLOR_SELECTOR;
-
     private string[] EffectiveCustomColumns =>
         this.CustomColumns?.Split(';', StringSplitOptions.RemoveEmptyEntries) ?? [];
 
     private string TracesGridStyle =>
-        $"grid-template-columns: min-content minmax(15ch, 1fr) min-content min-content min-content {string.Join(' ', this.EffectiveCustomColumns.Select(_ => "min-content"))};";
+        $"grid-template-columns: min-content minmax(15ch, 1fr) min-content min-content minmax(min-content, 9em) {string.Join(' ', this.EffectiveCustomColumns.Select(_ => "min-content"))};";
 
     private TraceFilter CurrentFilter
     {
@@ -90,23 +85,11 @@ public sealed partial class Home : IDisposable
                     DurationMinimum = this.DurationMinimum,
                     DurationMaximum = this.DurationMaximum,
                     HasError = this.HasError,
-                    IgnoredTraceNames = string.IsNullOrEmpty(this.IgnoredTraceNames)
-                        ? ImmutableHashSet<string>.Empty
-                        : this.IgnoredTraceNames.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                            .ToImmutableHashSet(StringComparer.Ordinal),
+                    IgnoredTraceNames = NameList.Parse(this.IgnoredTraceNames),
                     ExclusiveTraceNames = string.IsNullOrEmpty(this.ExclusiveTraceNames)
                         ? null
-                        : this.ExclusiveTraceNames.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                            .ToImmutableHashSet(StringComparer.Ordinal),
-                    SpanAttributeFilter = string.IsNullOrEmpty(this.SpanAttributeFilter)
-                        ? ImmutableDictionary<string, string>.Empty
-                        : this.SpanAttributeFilter.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                            .Select(pair => pair.Split('=', 2))
-                            .Where(parts => parts.Length == 2)
-                            .Select(parts => new KeyValuePair<string, string>(parts[0].Trim(), parts[1].Trim()))
-                            .Where(kvp => !string.IsNullOrEmpty(kvp.Key))
-                            .DistinctBy(kvp => kvp.Key, StringComparer.Ordinal)
-                            .ToImmutableDictionary(StringComparer.Ordinal),
+                        : NameList.Parse(this.ExclusiveTraceNames),
+                    SpanAttributeFilter = AttributeMatcher.Parse(this.SpanAttributeFilter).Pairs,
                     StartTime = this.BrowserTimeZone.ParseInputToLocal(this.StartTime),
                     EndTime = this.BrowserTimeZone.ParseInputToLocal(this.EndTime),
                 };
@@ -127,6 +110,73 @@ public sealed partial class Home : IDisposable
 
     private GridSort<TraceItem> TraceHasErrorGridSort { get; } =
         GridSort<TraceItem>.ByAscending(t => t.HasError);
+
+    private GridSort<TraceItem> TraceDurationGridSort { get; } =
+        GridSort<TraceItem>.ByAscending(t => t.Duration);
+
+    /// <summary>
+    /// The filters that would otherwise only be visible by opening a column's options.
+    /// </summary>
+    private IEnumerable<(string Text, string ClearHref)> ActiveFilters
+    {
+        get
+        {
+            if (this.ExclusiveTraceNamesSet.Count > 0)
+            {
+                yield return (
+                    this.ExclusiveTraceNamesSet.Count is 1
+                        ? this.ExclusiveTraceNamesSet.Single()
+                        : $"{this.ExclusiveTraceNamesSet.Count} names",
+                    this.GetUriWithout(nameof(this.ExclusiveTraceNames))
+                );
+            }
+            else if (this.IgnoredTraceNamesSet.Count > 0)
+            {
+                yield return (
+                    this.IgnoredTraceNamesSet.Count is 1
+                        ? $"Not {this.IgnoredTraceNamesSet.Single()}"
+                        : $"{this.IgnoredTraceNamesSet.Count} names hidden",
+                    this.GetUriWithout(nameof(this.IgnoredTraceNames))
+                );
+            }
+
+            if (this.HasError is bool hasError)
+            {
+                yield return (hasError ? "With errors" : "Without errors", this.GetUriWithout(nameof(this.HasError)));
+            }
+
+            if (this.SpansMinimum is int spansMinimum)
+            {
+                yield return ($"≥ {spansMinimum:N0} spans", this.GetUriWithout(nameof(this.SpansMinimum)));
+            }
+
+            if (this.DurationMinimum is double durationMinimum)
+            {
+                yield return (
+                    $"≥ {Durations.FormatSeconds(durationMinimum)}",
+                    this.GetUriWithout(nameof(this.DurationMinimum))
+                );
+            }
+
+            if (this.DurationMaximum is double durationMaximum)
+            {
+                yield return (
+                    $"≤ {Durations.FormatSeconds(durationMaximum)}",
+                    this.GetUriWithout(nameof(this.DurationMaximum))
+                );
+            }
+
+            if (this.CurrentFilter.StartTime is DateTimeOffset startTime)
+            {
+                yield return ($"From {startTime:g}", this.GetUriWithout(nameof(this.StartTime)));
+            }
+
+            if (this.CurrentFilter.EndTime is DateTimeOffset endTime)
+            {
+                yield return ($"Until {endTime:g}", this.GetUriWithout(nameof(this.EndTime)));
+            }
+        }
+    }
 
     private IEnumerable<(string Name, int Count)> TraceNamesWithCounts =>
         this.TracesRepo.Traces
@@ -160,11 +210,11 @@ public sealed partial class Home : IDisposable
     {
         if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
         {
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
 
             await Task.Delay(500);
 
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);
         }
     }
@@ -219,23 +269,6 @@ public sealed partial class Home : IDisposable
 
         this.Navigation.NavigateTo(
             this.Navigation.GetUriWithQueryParameter(nameof(this.HasError), this.HasError),
-            replace: true
-        );
-    }
-
-    private void SpanColorSelector_Change(ChangeEventArgs e)
-    {
-        var newValue = e.Value as string;
-        if (
-            string.IsNullOrWhiteSpace(newValue)
-            || newValue is TraceViewComponent.DEFAULT_SPAN_COLOR_SELECTOR
-        )
-        {
-            newValue = null;
-        }
-
-        this.Navigation.NavigateTo(
-            this.Navigation.GetUriWithQueryParameter(nameof(this.SpanColorSelector), newValue),
             replace: true
         );
     }
@@ -314,6 +347,9 @@ public sealed partial class Home : IDisposable
             replace: true
         );
     }
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

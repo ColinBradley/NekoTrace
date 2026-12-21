@@ -71,6 +71,27 @@ public sealed class BrowserTimeZoneTests
     }
 
     [Fact]
+    public void FormatDateUnlessToday_GivesTheDateInTheBrowsersZone()
+    {
+        // Late enough in the UTC day that it is already the next day in London, but not in New York.
+        var instant = new DateTimeOffset(2025, 7, 4, 23, 30, 0, TimeSpan.Zero);
+
+        var london = ForCookieHeader($"{BrowserTimeZone.COOKIE_NAME}={LONDON}");
+        var newYork = ForCookieHeader($"{BrowserTimeZone.COOKIE_NAME}=America%2FNew_York");
+
+        Assert.Equal("2025-07-05", london.FormatDateUnlessToday(instant));
+        Assert.Equal("2025-07-04", newYork.FormatDateUnlessToday(instant));
+    }
+
+    [Fact]
+    public void FormatDateUnlessToday_IsNullForToday()
+    {
+        var timeZone = ForCookieHeader(null);
+
+        Assert.Null(timeZone.FormatDateUnlessToday(DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
     public void ParseLocalInput_AttachesTheBrowsersOffsetRatherThanTheServers()
     {
         // The regression this defends: a datetime-local input carries no offset, and parsing it straight into a

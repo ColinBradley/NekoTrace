@@ -79,6 +79,19 @@ public sealed class BrowserTimeZone
         this.ToBrowserTime(value).ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// Formats the date of <paramref name="value"/>, to show in front of the time from <see cref="FormatTimeOfDay"/>.
+    /// Returns null when that date is today in the browser's zone.
+    /// </summary>
+    public string? FormatDateUnlessToday(DateTimeOffset value)
+    {
+        var date = this.ToBrowserTime(value).Date;
+
+        return date == this.ToBrowserTime(DateTimeOffset.UtcNow).Date
+            ? null
+            : date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
     /// Reads the value of an <c>&lt;input type="datetime-local"&gt;</c>. Those carry no offset at all, and the
     /// browser means them in its own zone — so that is the offset to attach. Parsing them straight into a
     /// <see cref="DateTimeOffset"/> instead picks up the server's offset and silently shifts the filter.

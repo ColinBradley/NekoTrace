@@ -53,6 +53,21 @@ export interface SpanItem extends SpanData {
     pixelWidth: number;
 }
 
+/** The spans that share a value of the attribute that spans are coloured by. */
+export interface SpanColorGroup {
+    /** The attribute's value. Undefined for the spans without the attribute. */
+    readonly value: AttributeValue | undefined;
+
+    readonly color: string;
+    spanCount: number;
+
+    /**
+     * How many values the group stands for.
+     * Only set on the group for the values that are left once every colour is taken.
+     */
+    otherValueCount?: number;
+}
+
 export interface TraceViewData {
     readonly spans: SpanData[];
 

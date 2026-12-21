@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Utilities;
 
@@ -14,6 +15,9 @@ public sealed partial class SpansPage : IDisposable
 
     private ImmutableHashSet<string> mExclusiveSpanNamesSet = [];
     private string? mExclusiveSpanNamesRaw;
+
+    private AttributeMatcher mSpanAttributeFilter = AttributeMatcher.Empty;
+    private string? mSpanAttributeFilterRaw;
 
     private bool mHasPendingRefresh;
 
@@ -56,7 +60,7 @@ public sealed partial class SpansPage : IDisposable
                 )
             )
             {
-                mIgnoredSpanNamesSet = [.. this.IgnoredSpanNames?.Split('|') ?? []];
+                mIgnoredSpanNamesSet = NameList.Parse(this.IgnoredSpanNames);
                 mIgnoredSpanNamesRaw = this.IgnoredSpanNames;
             }
 
@@ -76,7 +80,7 @@ public sealed partial class SpansPage : IDisposable
                 )
             )
             {
-                mExclusiveSpanNamesSet = [.. this.ExclusiveSpanNames?.Split('|') ?? []];
+                mExclusiveSpanNamesSet = NameList.Parse(this.ExclusiveSpanNames);
                 mExclusiveSpanNamesRaw = this.ExclusiveSpanNames;
             }
 
@@ -90,20 +94,113 @@ public sealed partial class SpansPage : IDisposable
     private GridSort<SpanRepository> SpanNameGridSort { get; } =
         GridSort<SpanRepository>.ByAscending(s => s.Name);
 
+    private GridSort<SpanRepository> AverageDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.AverageDuration);
+
+    private GridSort<SpanRepository> LibraryNameGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => string.Join(", ", s.LibraryNames));
+
+    private GridSort<SpanRepository> TotalDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.TotalMs);
+
+    private GridSort<SpanRepository> P95DurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.P95Ms);
+
+    /// <summary>
+    /// Orders names by how many times longer their slowest span is than their median span.
+    /// </summary>
+    private GridSort<SpanRepository> TailRatioGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.TailRatio);
+
+    private GridSort<SpanRepository> MinDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.MinDuration);
+
+    private GridSort<SpanRepository> MaxDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.MaxDuration);
+
+    /// <summary>
+    /// The filters that would otherwise only be visible by opening a column's options.
+    /// </summary>
+    private IEnumerable<(string Text, string ClearHref)> ActiveFilters
+    {
+        get
+        {
+            if (this.ExclusiveSpanNamesSet.Count > 0)
+            {
+                yield return (
+                    this.ExclusiveSpanNamesSet.Count is 1
+                        ? this.ExclusiveSpanNamesSet.Single()
+                        : $"{this.ExclusiveSpanNamesSet.Count} names",
+                    this.GetUriWithout(nameof(this.ExclusiveSpanNames))
+                );
+            }
+            else if (this.IgnoredSpanNamesSet.Count > 0)
+            {
+                yield return (
+                    this.IgnoredSpanNamesSet.Count is 1
+                        ? $"Not {this.IgnoredSpanNamesSet.Single()}"
+                        : $"{this.IgnoredSpanNamesSet.Count} names hidden",
+                    this.GetUriWithout(nameof(this.IgnoredSpanNames))
+                );
+            }
+
+            if (this.HasError is bool hasError)
+            {
+                yield return (hasError ? "With errors" : "Without errors", this.GetUriWithout(nameof(this.HasError)));
+            }
+
+            if (this.DurationMinimum is double durationMinimum)
+            {
+                yield return (
+                    $"Average ≥ {Durations.FormatSeconds(durationMinimum)}",
+                    this.GetUriWithout(nameof(this.DurationMinimum))
+                );
+            }
+
+            if (this.DurationMaximum is double durationMaximum)
+            {
+                yield return (
+                    $"Average ≤ {Durations.FormatSeconds(durationMaximum)}",
+                    this.GetUriWithout(nameof(this.DurationMaximum))
+                );
+            }
+        }
+    }
+
+    private AttributeMatcher ParsedSpanAttributeFilter
+    {
+        get
+        {
+            if (!string.Equals(this.SpanAttributeFilter, mSpanAttributeFilterRaw, StringComparison.Ordinal))
+            {
+                mSpanAttributeFilter = AttributeMatcher.Parse(this.SpanAttributeFilter);
+                mSpanAttributeFilterRaw = this.SpanAttributeFilter;
+            }
+
+            return mSpanAttributeFilter;
+        }
+    }
+
+    private IEnumerable<(string Name, int Count)> SpanNamesWithCounts =>
+        this.TracesRepo.SpanRepositoriesByName.Values
+            .OrderBy(r => r.Name, StringComparer.CurrentCulture)
+            .Select(r => (r.Name, r.Spans.Count));
+
     private IQueryable<SpanRepository> FilteredSpans =>
         this.TracesRepo.SpanRepositoriesByName.Values
             .AsQueryable()
             .Where(s => this.RootSpansOnly == null || !this.RootSpansOnly.Value || s.IsRootSpan)
-            .Where(s => (this.DurationMinimum ?? 0) <= s.MinDuration.TotalSeconds)
-            .Where(s => (this.DurationMaximum ?? double.MaxValue) >= s.MaxDuration.TotalSeconds)
+            .Where(s => (this.DurationMinimum ?? 0) <= s.AverageDuration.TotalSeconds)
+            .Where(s => (this.DurationMaximum ?? double.MaxValue) >= s.AverageDuration.TotalSeconds)
             .Where(s => this.HasError == null || this.HasError.Value == (s.ErrorSpans.Count > 0))
+            .Where(s => !this.IgnoredSpanNamesSet.Contains(s.Name))
             .Where(s =>
-                this.IgnoredSpanNames == null
-                || !this.IgnoredSpanNames.Contains(s.Name)
+                this.ExclusiveSpanNamesSet.IsEmpty
+                || this.ExclusiveSpanNamesSet.Contains(s.Name)
             )
             .Where(s =>
-                this.ExclusiveSpanNames == null
-                || this.ExclusiveSpanNamesSet.Contains(s.Name)
+                this.ParsedSpanAttributeFilter.IsEmpty
+                || s.Spans.Any(this.ParsedSpanAttributeFilter.Matches)
             );
 
     protected override void OnInitialized()
@@ -117,11 +214,11 @@ public sealed partial class SpansPage : IDisposable
     {
         if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
         {
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
 
             await Task.Delay(500);
 
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);
         }
     }
@@ -193,6 +290,9 @@ public sealed partial class SpansPage : IDisposable
             replace: true
         );
     }
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

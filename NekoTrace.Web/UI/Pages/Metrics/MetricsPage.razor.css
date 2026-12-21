@@ -1,0 +1,47 @@
+.metric {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: min-content min-content minmax(0, 1fr);
+	gap: .4em;
+	width: min(55vw, 1100px);
+	min-height: 0;
+	border-top: 1px solid var(--border);
+	border-left: 1px solid var(--border);
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	gap: .8em;
+	padding: .4em .5em 0 .8em;
+}
+
+h1 {
+	min-width: 0;
+	overflow: hidden;
+	font-size: 1.15em;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.service {
+	flex-grow: 1;
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.close {
+	font-size: 1.5em;
+}
+
+p {
+	padding: 0 .8em;
+	color: var(--text-muted);
+}
+
+.chart {
+	max-height: 600px;
+	min-height: 0;
+	padding: .4em;
+}
