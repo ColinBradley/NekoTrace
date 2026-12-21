@@ -1,3 +1,40 @@
+.app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+nav {
+    display: flex;
+    align-items: stretch;
+    gap: .25em;
+    height: 40px;
+    padding: 0 .6em;
+    border-bottom: 1px solid var(--border);
+}
+
+    nav ::deep a {
+        display: flex;
+        align-items: center;
+        padding: 0 .7em;
+        color: var(--text-muted);
+        text-decoration: none;
+    }
+
+        nav ::deep a:hover {
+            color: var(--text);
+        }
+
+        nav ::deep a.active {
+            color: var(--text);
+            box-shadow: inset 0 -2px var(--accent);
+        }
+
+    nav a.home {
+        padding: 0 .4em 0 0;
+        font-size: 1.4em;
+    }
+
 #blazor-error-ui {
     color-scheme: light only;
     background: lightyellow;

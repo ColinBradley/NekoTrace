@@ -2,7 +2,7 @@ import { formatDuration } from "./localValueFormatting.ts";
 import { Minimap, type MinimapArea, type MinimapSelection } from "./minimap.ts";
 import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
-import { type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
+import { type SpanColorGroup, type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
 import type { TraceViewOptions } from "./urlState.ts";
 
 // Reading window.devicePixelRatio is slow, so the ratio is cached here.
@@ -39,6 +39,9 @@ const MIN_CHILD_TIME_SHADING_CSS_PIXELS = 3;
 // Span times are epoch milliseconds in a double, so they resolve to a fraction of a microsecond.
 // Zoomed in further, what moves on screen is rounding rather than timing.
 const MIN_VISIBLE_WINDOW_MS = 0.001;
+
+// The narrowest spacing between ticks on the time line, which has to fit a tick's label.
+const MIN_TICK_SPACING_CHARACTERS = 14;
 
 const VIEW_ANIMATION_DURATION_MS = 200;
 
@@ -99,8 +102,8 @@ export class TraceRenderer {
     private left = 0;
 
     private isPanning = false;
-    private pointerX = 0;
-    private pointerY = 0;
+    private pointerX = -1;
+    private pointerY = -1;
 
     /**
      * Where the pointer was when a pan last moved the view.
@@ -124,6 +127,7 @@ export class TraceRenderer {
 
     private activeSpanChangedCallback?: (span?: SpanItem) => void;
     private selectedSpanChangedCallback?: (span?: SpanItem) => void;
+    private spanColorGroupsChangedCallback?: (groups: readonly SpanColorGroup[]) => void;
     private lastReportedActiveSpanId?: string;
 
     private spansById = new Map<string, SpanItem>();
@@ -222,7 +226,7 @@ export class TraceRenderer {
         this.watchDevicePixelRatio();
     }
 
-    public spanErrorOverlayColor = "rgba(255, 0, 0, .7)";
+    public spanErrorOverlayColor = "#B42A2CE6";
     public spanParentOverlayColor = "rgba(255, 255, 255, .2)";
     public spanChildTimeOverlayColor = "rgba(24, 24, 24, .8)";
     public spanActiveBorderColor = "#dd8451";
@@ -236,22 +240,27 @@ export class TraceRenderer {
     public zoomSelectionShadeColor = "#0009";
     public zoomSelectionBorderColor = "#FFFC";
 
+    public timeGridColor = "#FFFFFF12";
+
+    /** The colour of every group that is left over once all of spanBackgroundColors are taken. */
+    public spanOtherColor = "#4A5058";
+
     public spanBackgroundColors = [
-        "#3A4B33",
-        "#61594F",
-        "#3F4F44",
-        "#8E5E37",
-        "#004487",
-        "#2A9D8F",
-        "#00BFFF",
-        "#4C4C9D",
-        "#A8D676",
-        "#5917BC",
-        "#8F7842",
-        "#9B5DE5",
-        "#457B9D",
-        "#8F2C9E",
-        "#963F3F"
+        "#2266A4",
+        "#4A7A38",
+        "#693D9C",
+        "#09766D",
+        "#934E1E",
+        "#353D9A",
+        "#86700A",
+        "#A84482",
+        "#2E8097",
+        "#2C5F3C",
+        "#9A5BA4",
+        "#785214",
+        "#5C6B7A",
+        "#005C86",
+        "#59610F",
     ];
 
     /**
@@ -304,6 +313,10 @@ export class TraceRenderer {
             read("--neko-trace-time-offset-text-color", this.timeOffsetTextColor);
         this.timeLineColor =
             read("--neko-trace-time-line-color", this.timeLineColor);
+        this.timeGridColor =
+            read("--neko-trace-time-grid-color", this.timeGridColor);
+        this.spanOtherColor =
+            read("--neko-trace-span-other-color", this.spanOtherColor);
         this.hoverTextBackgroundColor =
             read("--neko-trace-hover-text-background-color", this.hoverTextBackgroundColor);
         this.hoverTextColor =
@@ -479,6 +492,11 @@ export class TraceRenderer {
      */
     public setSelectedSpanChangedCallback(callback: (span?: SpanItem) => void) {
         this.selectedSpanChangedCallback = callback;
+    }
+
+    /** Sets the callback for changes to the colour groups, or to their colours. */
+    public setSpanColorGroupsChangedCallback(callback: (groups: readonly SpanColorGroup[]) => void) {
+        this.spanColorGroupsChangedCallback = callback;
     }
 
     private readonly canvasElement_pointermove = (e: PointerEvent) => {
@@ -1483,20 +1501,26 @@ export class TraceRenderer {
     }
 
     private updateSpanColors() {
-        let spanColorIndex = 0;
-        const spanColorValues = new Map<unknown, string>();
+        const groupsByValue = new Map<unknown, SpanColorGroup>();
+
         for (const span of this.spans) {
-            const spanColorValue = span.attributes[this.spanColorSelector];
-            let spanColor = spanColorValues.get(spanColorValue);
-            if (spanColor === undefined) {
-                spanColor = this.spanBackgroundColors[spanColorIndex] ?? "black";
-                spanColorValues.set(spanColorValue, spanColor);
-                spanColorIndex++;
+            const value = span.attributes[this.spanColorSelector];
+            let group = groupsByValue.get(value);
+
+            if (group === undefined) {
+                group = {
+                    value,
+                    color: this.spanBackgroundColors[groupsByValue.size] ?? this.spanOtherColor,
+                    spanCount: 0,
+                };
+                groupsByValue.set(value, group);
             }
 
-            span.color = spanColor;
+            group.spanCount++;
+            span.color = group.color;
         }
 
+        this.spanColorGroupsChangedCallback?.([...groupsByValue.values()]);
         this.minimap.invalidateSpans();
     }
 
@@ -1507,6 +1531,19 @@ export class TraceRenderer {
         // so the text settings are set again on every render.
         this.canvasContext.font = this.font;
         this.canvasContext.textBaseline = "middle";
+
+        const msToPixels = (this.canvasElement.width / this.durationMs) * this.zoomRatio;
+        const tickTimes = this.getTickTimes(msToPixels);
+
+        this.canvasContext.fillStyle = this.timeGridColor;
+        for (const timeMs of tickTimes) {
+            this.canvasContext.fillRect(
+                Math.round(this.left + (timeMs * msToPixels)),
+                this.timeLineHeight,
+                1,
+                this.canvasElement.height
+            );
+        }
 
         const minChildTimeShadingPixelWidth =
             MIN_CHILD_TIME_SHADING_CSS_PIXELS * devicePixelRatioCache;
@@ -1669,23 +1706,15 @@ export class TraceRenderer {
         this.canvasContext.clearRect(0, 0, this.canvasElement.width, this.timeLineHeight);
         this.canvasContext.fillStyle = this.timeOffsetTextColor;
 
-        const segmentWidth = this.characterPixelWidth * 20;
-        const timeSegments = this.canvasElement.width / segmentWidth;
-        const msToPixels = (this.canvasElement.width / this.durationMs) * this.zoomRatio;
         const timeWindowMs = this.canvasElement.width / msToPixels;
 
         const getTimeText = (timeMs: number) => formatTimeOffset(timeMs, timeWindowMs);
 
-        for (let segmentIndex = 0; segmentIndex < timeSegments; segmentIndex++) {
-            const left = Math.round(segmentIndex * segmentWidth);
-            const timeMs = (left - this.left) / msToPixels;
-            this.canvasContext.fillRect(left, 0, 1, this.timeLineHeight);
+        for (const timeMs of tickTimes) {
+            const left = Math.round(this.left + (timeMs * msToPixels));
 
-            this.canvasContext.fillText(
-                getTimeText(timeMs),
-                segmentIndex * segmentWidth + 3,
-                this.timeLineHeight / 2
-            );
+            this.canvasContext.fillRect(left, 0, 1, this.timeLineHeight);
+            this.canvasContext.fillText(getTimeText(timeMs), left + 4, this.timeLineHeight / 2);
         }
 
         if (this.pointerX >= 0 && !this.minimap.isHot) {
@@ -1722,6 +1751,34 @@ export class TraceRenderer {
         } else if (this.hotSpan !== undefined) {
             this.renderTooltip(getSpanTooltipLines(this.hotSpan), this.pointerX, this.pointerY);
         }
+    }
+
+    /**
+     * The times to mark on the time line, in milliseconds from the start of the trace.
+     * They are multiples of a round step, so they keep their place in the trace as the view moves.
+     */
+    private getTickTimes(msToPixels: number): number[] {
+        if (!(msToPixels > 0) || !Number.isFinite(msToPixels)) {
+            return [];
+        }
+
+        const minStepMs = (this.characterPixelWidth * MIN_TICK_SPACING_CHARACTERS) / msToPixels;
+        const magnitude = 10 ** Math.floor(Math.log10(minStepMs));
+        const stepMs = magnitude * ([1, 2, 5].find(m => magnitude * m >= minStepMs) ?? 10);
+
+        const lastIndex = Math.floor((this.canvasElement.width - this.left) / msToPixels / stepMs);
+        const times: number[] = [];
+
+        // Starts one tick early, because the label of a tick just off the canvas can still reach onto it.
+        for (
+            let index = Math.max(0, Math.floor(-this.left / msToPixels / stepMs));
+            index <= lastIndex;
+            index++
+        ) {
+            times.push(index * stepMs);
+        }
+
+        return times;
     }
 
     /**

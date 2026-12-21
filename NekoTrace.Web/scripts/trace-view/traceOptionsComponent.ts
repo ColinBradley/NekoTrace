@@ -1,3 +1,5 @@
+import { createCheckbox, type CheckBoxComponent } from "./checkBoxComponent.ts";
+import type { SpanData } from "./types.ts";
 import { queryOptionNames, writeUrlParameter, type TraceViewOptions } from "./urlState.ts";
 
 export class TraceOptionsComponent {
@@ -6,38 +8,47 @@ export class TraceOptionsComponent {
     private readonly adjustClockSkewComponent: CheckBoxComponent;
     private readonly highlightSelfTimeComponent: CheckBoxComponent;
     private readonly showMinimapComponent: CheckBoxComponent;
+    private readonly colorSelectorComponent: ColorSelectorComponent;
 
-    public constructor(root: HTMLElement) {
+    public constructor(root: HTMLElement, getSpans: () => readonly SpanData[]) {
         this.groupSpansComponent = createCheckbox(
-            "Group Spans",
+            "Group spans",
             checked => writeUrlParameter(queryOptionNames.groupSpans, checked ? undefined : "false")
         );
 
         this.adjustClockSkewComponent = createCheckbox(
-            "Adjust Clock Skew",
+            "Adjust clock skew",
             checked => writeUrlParameter(queryOptionNames.adjustClockSkew, checked ? undefined : "false")
         );
 
         this.highlightSelfTimeComponent = createCheckbox(
-            "Highlight Self Time",
+            "Highlight self time",
             checked => writeUrlParameter(queryOptionNames.highlightSelfTime, checked ? "true" : undefined)
         );
 
         this.showMinimapComponent = createCheckbox(
-            "Show Minimap",
+            "Minimap",
             checked => writeUrlParameter(queryOptionNames.showMinimap, checked ? undefined : "false")
         );
 
+        this.colorSelectorComponent = new ColorSelectorComponent(getSpans);
+
         root.append(
+            createHint(),
+            this.showMinimapComponent.root,
             this.groupSpansComponent.root,
             this.adjustClockSkewComponent.root,
             this.highlightSelfTimeComponent.root,
-            this.showMinimapComponent.root,
-            createHint()
+            this.colorSelectorComponent.root
         );
     }
 
-    public setOptions(options: TraceViewOptions) {
+    public setOptions(
+        options: TraceViewOptions,
+        spanColorSelector: string,
+        defaultSpanColorSelector: string
+    ) {
+        this.colorSelectorComponent.setValue(spanColorSelector, defaultSpanColorSelector);
         this.groupSpansComponent.input.checked = options.groupSpans;
         this.adjustClockSkewComponent.input.checked = options.adjustClockSkew;
         this.highlightSelfTimeComponent.input.checked = options.highlightSelfTime;
@@ -45,21 +56,73 @@ export class TraceOptionsComponent {
     }
 }
 
-function createCheckbox(text: string, onChange: (checked: boolean) => void): CheckBoxComponent {
-    const label = document.createElement("label");
-    label.className = "inline-control";
+// Numbers the suggestion lists, because a page with several viewers needs a different id for each.
+let suggestionsCount = 0;
 
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.addEventListener("change", () => onChange(input.checked));
+class ColorSelectorComponent {
 
-    const caption = document.createElement("span");
-    caption.textContent = text;
+    public readonly root: HTMLElement;
 
-    label.append(input, caption);
+    private readonly input: HTMLInputElement;
+    private defaultValue = "";
 
-    return { input, root: label };
+    public constructor(getSpans: () => readonly SpanData[]) {
+        this.root = document.createElement("label");
+        this.root.className = "inline-control color-selector";
+
+        const caption = document.createElement("span");
+        caption.textContent = "Color by";
+
+        const suggestions = document.createElement("datalist");
+        suggestions.id = `neko-trace-color-selector-suggestions-${++suggestionsCount}`;
+
+        this.input = document.createElement("input");
+        this.input.setAttribute("list", suggestions.id);
+        this.input.spellcheck = false;
+
+        // Collecting the attribute names reads every span, so it waits until someone wants the suggestions.
+        this.input.addEventListener("focus", () => {
+            suggestions.replaceChildren(...getAttributeNames(getSpans()).map(name => new Option(name)));
+
+            // A browser only suggests names that match the current value.
+            // Selecting the value lets the viewer type over it to see other names.
+            this.input.select();
+        });
+
+        this.input.addEventListener("change", () => {
+            const value = this.input.value.trim();
+
+            writeUrlParameter(
+                queryOptionNames.spanColorSelector,
+                value === "" || value === this.defaultValue ? undefined : value
+            );
+        });
+
+        this.root.append(caption, this.input, suggestions);
+    }
+
+    public setValue(value: string, defaultValue: string) {
+        this.input.value = value;
+        this.defaultValue = defaultValue;
+    }
 }
+
+function getAttributeNames(spans: readonly SpanData[]): string[] {
+    const names = new Set<string>();
+
+    for (const span of spans) {
+        for (const name in span.attributes) {
+            names.add(name);
+        }
+    }
+
+    return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+const HELP_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10" />
+    <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.2M12 17.5v.01" />
+</svg>`;
 
 const TIPS = [
     "Click and drag to pan.",
@@ -75,7 +138,7 @@ function createHint(): HTMLElement {
     const hint = document.createElement("hint");
 
     const icon = document.createElement("hint-icon");
-    icon.textContent = "?";
+    icon.innerHTML = HELP_ICON;
 
     const content = document.createElement("hint-content");
     content.innerHTML = `<h2>Tips</h2><ul>${TIPS.map(t => `<li>${t}</li>`).join("")}</ul>`;
@@ -84,8 +147,3 @@ function createHint(): HTMLElement {
 
     return hint;
 }
-
-interface CheckBoxComponent {
-    readonly root: HTMLElement;
-    readonly input: HTMLInputElement;
-};

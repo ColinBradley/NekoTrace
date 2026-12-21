@@ -57,8 +57,7 @@ export class TraceViewElement extends HTMLElement {
     }
 
     public attributeChangedCallback() {
-        this.renderer?.setSpanColorSelector(this.spanColorSelector);
-        this.details?.setSettings(this.getDetailsSettings());
+        this.applyOptions(this.options);
     }
 
     /** The trace to show. Everything the view knows arrives this way; it fetches nothing for itself. */
@@ -85,8 +84,12 @@ export class TraceViewElement extends HTMLElement {
         this.renderer?.reloadStyle();
     }
 
-    private get spanColorSelector(): string {
+    private get defaultSpanColorSelector(): string {
         return this.getAttribute(SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME) ?? DEFAULT_SPAN_COLOR_SELECTOR;
+    }
+
+    private get spanColorSelector(): string {
+        return this.options.spanColorSelector ?? this.defaultSpanColorSelector;
     }
 
     private build() {
@@ -115,7 +118,7 @@ export class TraceViewElement extends HTMLElement {
         }
 
         this.renderer = new TraceRenderer(this.canvasElement!);
-        this.renderer.setSpanColorSelector(this.spanColorSelector);
+        this.renderer.setSpanColorGroupsChangedCallback(groups => this.details!.setColorGroups(groups));
         this.renderer.setActiveSpanChangedCallback(span => this.details!.setSpan(span));
         this.renderer.setSelectedSpanChangedCallback(
             span => writeUrlParameter(queryOptionNames.selectedSpanId, span?.id)
@@ -123,7 +126,8 @@ export class TraceViewElement extends HTMLElement {
 
         this.details = new SpanDetailsComponent(this.detailsElement!);
         this.controls = new TraceOptionsComponent(
-            this.controlsElement
+            this.controlsElement,
+            () => this.traceData?.spans ?? []
         );
 
         if (this.traceData !== undefined) {
@@ -140,8 +144,9 @@ export class TraceViewElement extends HTMLElement {
     private applyOptions(options: TraceViewOptions) {
         this.options = options;
 
+        this.renderer?.setSpanColorSelector(this.spanColorSelector);
         this.renderer?.setOptions(options);
-        this.controls?.setOptions(options);
+        this.controls?.setOptions(options, this.spanColorSelector, this.defaultSpanColorSelector);
         this.details?.setTraceStartMs(this.renderer?.traceStartMs ?? 0);
         this.details?.setSettings(this.getDetailsSettings());
     }
@@ -150,6 +155,7 @@ export class TraceViewElement extends HTMLElement {
         return {
             hiddenAttributeNames: this.options.hiddenAttributeNames,
             expandValues: this.options.expandSpanValues,
+            spanColorSelector: this.spanColorSelector,
             spanNameHrefTemplate: this.getAttribute(SPAN_NAME_HREF_ATTRIBUTE_NAME) ?? undefined,
             maxSpanDurationMsByName: this.traceData?.maxSpanDurationMsByName,
         };

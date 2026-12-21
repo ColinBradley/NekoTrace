@@ -10,6 +10,13 @@ using System.Linq;
 
 public sealed partial class MetricsPage : IDisposable
 {
+    // The colours of a chart's series, in order.
+    // The trace viewer's span colours don't suit lines and bars, because they contrast too little with the page.
+    private static readonly List<string> sDarkSeriesColors =
+        ["#338CED", "#E76624", "#00A888", "#D28E05", "#E24D8B", "#0AAC23", "#9887EF", "#EB6263"];
+    private static readonly List<string> sLightSeriesColors =
+        ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"];
+
     private bool mHasPendingRender;
 
     private MetricItemBase? mPreviouslySelectedMetric;
@@ -22,9 +29,9 @@ public sealed partial class MetricsPage : IDisposable
         this.HistogramChartOptions.Theme = this.MetricChartOptions.Theme = new Theme()
         {
             Mode = Mode.Dark,
-            Palette = PaletteType.Palette1,
         };
-        //this.MetricChartOptions.Chart.Background = "0000";
+        this.HistogramChartOptions.Chart.Background = this.MetricChartOptions.Chart.Background = "transparent";
+        this.HistogramChartOptions.Chart.FontFamily = this.MetricChartOptions.Chart.FontFamily = "inherit";
         this.HistogramChartOptions.Chart.Animations = this.MetricChartOptions.Chart.Animations = new Animations()
         {
             Enabled = false,
@@ -45,8 +52,8 @@ public sealed partial class MetricsPage : IDisposable
         };
         this.MetricChartOptions.Stroke = new Stroke()
         {
-            Curve = Curve.Smooth,
-            Width = 3,
+            Curve = Curve.Straight,
+            Width = 2,
         };
         this.MetricChartOptions.Tooltip = new Tooltip()
         {
@@ -107,6 +114,53 @@ public sealed partial class MetricsPage : IDisposable
 
     private ApexChartOptions<HistogramItem> HistogramChartOptions { get; } = new();
 
+    private string MetricsGridStyle =>
+        $"grid-template-columns: max-content max-content {(this.ShowScopeName is true ? "max-content " : "")}{(this.ShowResource is true ? "max-content " : "")}minmax(15ch, 1fr);";
+
+    private static string? GetServiceName(MetricItemBase metric) =>
+        metric.Resource.Attributes.GetValueOrDefault("service.name");
+
+    /// <summary>
+    /// Gets the latest bucket counts of each of a metric's histograms.
+    /// Buckets that are empty in every histogram are left out.
+    /// </summary>
+    private static IEnumerable<(string Name, HistogramItem[] Items)> GetHistogramSeries(MetricHistograms metric)
+    {
+        (string Name, HistogramItem[] Items)[] series =
+        [
+            .. metric.Histograms
+                .OrderBy(h => h.Key, StringComparer.Ordinal)
+                .Select(h => (h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
+        ];
+
+        var usedLabels = series
+            .SelectMany(s => s.Items)
+            .Where(i => i.Count > 0)
+            .Select(i => i.Label)
+            .ToHashSet(StringComparer.Ordinal);
+
+        return series.Select(s => (s.Name, s.Items.Where(i => usedLabels.Contains(i.Label)).ToArray()));
+    }
+
+    private static HistogramItem[] GetHistogramItems(HistogramDataPoint histogram)
+    {
+        var bounds = histogram.ExplicitBounds;
+
+        // There is one more bucket than there are bounds. The last one counts everything above the last bound.
+        return
+        [
+            .. histogram.BucketCounts.Select(
+                (count, index) =>
+                    new HistogramItem(
+                        count,
+                        index < bounds.Count
+                            ? $"≤ {bounds[index]}"
+                            : bounds.Count > 0 ? $"> {bounds[^1]}" : "All"
+                    )
+            ),
+        ];
+    }
+
     protected override void OnInitialized()
     {
         base.OnInitialized();
@@ -114,6 +168,7 @@ public sealed partial class MetricsPage : IDisposable
         this.ApplyTheme();
 
         this.BrowserTheme.Changed += this.BrowserTheme_Changed;
+        this.MetricsRepo.Updated += this.Refresh;
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -163,7 +218,13 @@ public sealed partial class MetricsPage : IDisposable
     {
         // Both sets of chart options share one Theme and one Grid, so these changes reach both charts.
         this.MetricChartOptions.Theme.Mode = this.BrowserTheme.IsDark ? Mode.Dark : Mode.Light;
-        this.MetricChartOptions.Grid.BorderColor = this.BrowserTheme.IsDark ? "#333" : "#DDD";
+        this.MetricChartOptions.Grid.BorderColor = this.BrowserTheme.IsDark ? "#2B3037" : "#DFE3E8";
+
+        this.HistogramChartOptions.Chart.ForeColor = this.MetricChartOptions.Chart.ForeColor =
+            this.BrowserTheme.IsDark ? "#98A1AD" : "#5A6370";
+
+        this.HistogramChartOptions.Colors = this.MetricChartOptions.Colors =
+            this.BrowserTheme.IsDark ? sDarkSeriesColors : sLightSeriesColors;
     }
 
     private void BrowserTheme_Changed()
@@ -177,20 +238,24 @@ public sealed partial class MetricsPage : IDisposable
         this.Refresh();
     }
 
-    private void ShowResource_Input(ChangeEventArgs e)
-    {
-        this.Navigation.NavigateTo(this.Navigation.GetUriWithQueryParameter(nameof(this.ShowResource), (bool)e.Value!));
-    }
+    private void ShowResource_Change(ChangeEventArgs e) =>
+        this.SetOption(nameof(this.ShowResource), e.Value is true);
 
-    private void ShowScopeName_Input(ChangeEventArgs e)
-    {
-        this.Navigation.NavigateTo(this.Navigation.GetUriWithQueryParameter(nameof(this.ShowScopeName), (bool)e.Value!));
-    }
+    private void ShowScopeName_Change(ChangeEventArgs e) =>
+        this.SetOption(nameof(this.ShowScopeName), e.Value is true);
+
+    private void SetOption(string queryParameterName, bool isOn) =>
+        this.Navigation.NavigateTo(
+            this.Navigation.GetUriWithQueryParameter(queryParameterName, isOn ? true : (bool?)null),
+            replace: true
+        );
 
     public void Dispose()
     {
         this.BrowserTheme.Changed -= this.BrowserTheme_Changed;
+        this.MetricsRepo.Updated -= this.Refresh;
+        mPreviouslySelectedMetric?.Updated -= this.Refresh;
     }
 
-    private sealed record HistogramItem(ulong Count, double Bound);
+    private sealed record HistogramItem(ulong Count, string Label);
 }

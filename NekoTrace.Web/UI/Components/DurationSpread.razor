@@ -1,0 +1,23 @@
+@*
+	The row's own link covers the whole row, so a tooltip only appears on an element that is on top of that link.
+	The element is a link to the same page, because a click on it doesn't reach the row's own link.
+*@
+<a class="spread"
+   href="@this.Href"
+   tabindex="-1"
+   title="@this.Description">
+	<svg aria-hidden="true">
+		<line x1="@this.GetPosition(this.MinMs)"
+			  x2="@this.GetPosition(this.MaxMs)"
+			  y1="50%"
+			  y2="50%" />
+		<line class="usual"
+			  x1="@this.GetPosition(this.MedianMs)"
+			  x2="@this.GetPosition(this.P95Ms)"
+			  y1="50%"
+			  y2="50%" />
+		<circle cx="@this.GetPosition(this.MedianMs)"
+				cy="50%"
+				r="4" />
+	</svg>
+</a>

@@ -1,0 +1,24 @@
+<div class="key">
+	<svg viewBox="0 0 300 62"
+		 role="img"
+		 aria-label="The thin line runs from the fastest span to the slowest. The thick line runs from the median, marked by a dot, to p95.">
+		<line x1="25" x2="275" y1="31" y2="31" />
+		<line class="usual" x1="110" x2="200" y1="31" y2="31" />
+		<circle cx="110" cy="31" r="4" />
+
+		<text x="25" y="54">Fastest</text>
+		<text x="110" y="14">Median</text>
+		<text x="200" y="14">p95</text>
+		<text x="275" y="54">Slowest</text>
+	</svg>
+
+	<p>
+		Half of the spans take no longer than the median, and 95% take no longer than p95.
+	</p>
+	<p>
+		Further right is slower, and every row uses the same scale. The scale is logarithmic, so a small step to the right can be a big jump in time.
+	</p>
+	<p>
+		Sort by Spread, largest first, to find names whose slowest span is furthest above their median.
+	</p>
+</div>

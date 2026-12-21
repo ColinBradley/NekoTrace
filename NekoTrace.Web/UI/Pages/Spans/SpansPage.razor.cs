@@ -15,6 +15,9 @@ public sealed partial class SpansPage : IDisposable
     private ImmutableHashSet<string> mExclusiveSpanNamesSet = [];
     private string? mExclusiveSpanNamesRaw;
 
+    private ImmutableArray<KeyValuePair<string, string>> mSpanAttributeFilter = [];
+    private string? mSpanAttributeFilterRaw;
+
     private bool mHasPendingRefresh;
 
     [Inject]
@@ -90,20 +93,127 @@ public sealed partial class SpansPage : IDisposable
     private GridSort<SpanRepository> SpanNameGridSort { get; } =
         GridSort<SpanRepository>.ByAscending(s => s.Name);
 
+    private GridSort<SpanRepository> AverageDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.AverageDuration);
+
+    private GridSort<SpanRepository> LibraryNameGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => string.Join(", ", s.LibraryNames));
+
+    private GridSort<SpanRepository> TotalDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.TotalMs);
+
+    private GridSort<SpanRepository> P95DurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.P95Ms);
+
+    /// <summary>
+    /// Orders names by how many times longer their slowest span is than their median span.
+    /// </summary>
+    private GridSort<SpanRepository> TailRatioGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.Durations.TailRatio);
+
+    private GridSort<SpanRepository> MinDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.MinDuration);
+
+    private GridSort<SpanRepository> MaxDurationGridSort { get; } =
+        GridSort<SpanRepository>.ByAscending(s => s.MaxDuration);
+
+    /// <summary>
+    /// The filters that would otherwise only be visible by opening a column's options.
+    /// </summary>
+    private IEnumerable<(string Text, string ClearHref)> ActiveFilters
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(this.ExclusiveSpanNames))
+            {
+                yield return (
+                    this.ExclusiveSpanNamesSet.Count is 1
+                        ? this.ExclusiveSpanNamesSet.Single()
+                        : $"{this.ExclusiveSpanNamesSet.Count} names",
+                    this.GetUriWithout(nameof(this.ExclusiveSpanNames))
+                );
+            }
+            else if (!string.IsNullOrEmpty(this.IgnoredSpanNames))
+            {
+                yield return (
+                    this.IgnoredSpanNamesSet.Count is 1
+                        ? $"Not {this.IgnoredSpanNamesSet.Single()}"
+                        : $"{this.IgnoredSpanNamesSet.Count} names hidden",
+                    this.GetUriWithout(nameof(this.IgnoredSpanNames))
+                );
+            }
+
+            if (this.HasError is bool hasError)
+            {
+                yield return (hasError ? "With errors" : "Without errors", this.GetUriWithout(nameof(this.HasError)));
+            }
+
+            if (this.DurationMinimum is double durationMinimum)
+            {
+                yield return (
+                    $"Average ≥ {Durations.Format(TimeSpan.FromSeconds(durationMinimum))}",
+                    this.GetUriWithout(nameof(this.DurationMinimum))
+                );
+            }
+
+            if (this.DurationMaximum is double durationMaximum)
+            {
+                yield return (
+                    $"Average ≤ {Durations.Format(TimeSpan.FromSeconds(durationMaximum))}",
+                    this.GetUriWithout(nameof(this.DurationMaximum))
+                );
+            }
+        }
+    }
+
+    /// <summary>
+    /// The attribute filter's key and value pairs.
+    /// Empty when there is no filter.
+    /// </summary>
+    private ImmutableArray<KeyValuePair<string, string>> ParsedSpanAttributeFilter
+    {
+        get
+        {
+            if (!string.Equals(this.SpanAttributeFilter, mSpanAttributeFilterRaw, StringComparison.Ordinal))
+            {
+                mSpanAttributeFilter =
+                [
+                    .. (this.SpanAttributeFilter ?? string.Empty)
+                        .Split(';', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(pair => pair.Split('=', 2))
+                        .Where(parts => parts.Length is 2 && !string.IsNullOrWhiteSpace(parts[0]))
+                        .Select(parts => KeyValuePair.Create(parts[0].Trim(), parts[1].Trim())),
+                ];
+                mSpanAttributeFilterRaw = this.SpanAttributeFilter;
+            }
+
+            return mSpanAttributeFilter;
+        }
+    }
+
+    private IEnumerable<(string Name, int Count)> SpanNamesWithCounts =>
+        this.TracesRepo.SpanRepositoriesByName.Values
+            .OrderBy(r => r.Name, StringComparer.CurrentCulture)
+            .Select(r => (r.Name, r.Spans.Count));
+
     private IQueryable<SpanRepository> FilteredSpans =>
         this.TracesRepo.SpanRepositoriesByName.Values
             .AsQueryable()
             .Where(s => this.RootSpansOnly == null || !this.RootSpansOnly.Value || s.IsRootSpan)
-            .Where(s => (this.DurationMinimum ?? 0) <= s.MinDuration.TotalSeconds)
-            .Where(s => (this.DurationMaximum ?? double.MaxValue) >= s.MaxDuration.TotalSeconds)
+            .Where(s => (this.DurationMinimum ?? 0) <= s.AverageDuration.TotalSeconds)
+            .Where(s => (this.DurationMaximum ?? double.MaxValue) >= s.AverageDuration.TotalSeconds)
             .Where(s => this.HasError == null || this.HasError.Value == (s.ErrorSpans.Count > 0))
             .Where(s =>
                 this.IgnoredSpanNames == null
-                || !this.IgnoredSpanNames.Contains(s.Name)
+                || !this.IgnoredSpanNamesSet.Contains(s.Name)
             )
             .Where(s =>
                 this.ExclusiveSpanNames == null
                 || this.ExclusiveSpanNamesSet.Contains(s.Name)
+            )
+            .Where(s =>
+                this.ParsedSpanAttributeFilter.Length == 0
+                || s.Spans.Any(this.SpanPassesAttributeFilter)
             );
 
     protected override void OnInitialized()
@@ -193,6 +303,15 @@ public sealed partial class SpansPage : IDisposable
             replace: true
         );
     }
+
+    private bool SpanPassesAttributeFilter(SpanData span) =>
+        this.ParsedSpanAttributeFilter.Any(pair =>
+            span.Attributes.TryGetValue(pair.Key, out var value)
+            && string.Equals(pair.Value, value?.ToString(), StringComparison.OrdinalIgnoreCase)
+        );
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

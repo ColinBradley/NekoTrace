@@ -1,0 +1,6 @@
+/* A bar along the bottom of the cell. DurationCell sets --share to how much of the bar to fill, from 0 to 1. */
+.duration {
+	display: block;
+	height: 27px;
+	background: linear-gradient(var(--border-strong), var(--border-strong)) right bottom 3px / calc(var(--share) * 100%) 2px no-repeat;
+}

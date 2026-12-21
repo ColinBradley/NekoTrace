@@ -1,0 +1,70 @@
+.name-options {
+	display: flex;
+	flex-direction: column;
+	text-align: start;
+}
+
+	/*
+	 * Stays at the top while the names scroll.
+	 * The shadow is as wide as the padding that QuickGrid puts around the options.
+	 * It hides the names that would otherwise show around the input as they scroll past.
+	 */
+	.name-options > input {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		flex: none;
+		width: 100%;
+		min-width: 24ch;
+		margin-bottom: .6em;
+		box-shadow: 0 0 0 1rem var(--surface);
+	}
+
+.name-toggle {
+	display: flex;
+	align-items: start;
+	gap: .6em;
+	padding-block: .15em;
+}
+
+	/* A hidden name keeps its width, so that the options don't change size as someone types. */
+	.name-toggle.filtered-out {
+		height: 0;
+		padding: 0;
+		overflow: hidden;
+		visibility: hidden;
+	}
+
+	.name-toggle .toggler {
+		display: flex;
+		align-items: center;
+		/* The height of one line, so that the checkbox stays beside the first line of a name that wraps. */
+		height: 1.4em;
+	}
+
+	.name-toggle a:not(.toggler) {
+		flex: 1;
+		min-width: 0;
+		color: var(--text);
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+
+		.name-toggle a:not(.toggler):hover {
+			text-decoration: underline;
+		}
+
+	.name-toggle.excluded a:not(.toggler) {
+		color: var(--text-muted);
+	}
+
+.count {
+	flex: none;
+	padding-inline-start: 1em;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+p {
+	color: var(--text-muted);
+}

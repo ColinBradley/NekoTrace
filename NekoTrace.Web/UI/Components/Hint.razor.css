@@ -1,45 +1,43 @@
-﻿hint-content {
-    display: none;
-    padding: .5em;
-    background-color: canvas;
-    position: absolute;
-    position-area: bottom;
-    position-try-fallbacks: --below-right, --below-left;
-    top: anchor(bottom);
-    z-index: 9001;
+hint {
+	display: flex;
+	cursor: help;
 }
 
-    hint-content ul {
-        padding-inline-start: 2ch;
-    }
-
 hint-icon {
-    display: inline-grid;
-    place-items: center;
-    width: 1.3em;
-    height: 1.3em;
-    vertical-align: middle;
-    font-size: .85em;
-    line-height: 1;
-    border: 1px solid currentColor;
-    border-radius: 50%;
+	display: block;
+	width: 1em;
+	height: 1em;
+	color: var(--text-muted);
+}
+
+	hint-icon svg {
+		display: block;
+	}
+
+hint:hover > hint-icon {
+	color: var(--accent);
+}
+
+/* Matches the look of a grid column's options, which app.css styles. */
+hint-content {
+	display: none;
+	flex-direction: column;
+	gap: .6em;
+	position: absolute;
+	position-area: bottom span-right;
+	position-try-fallbacks: flip-inline;
+	z-index: 9001;
+	width: max-content;
+	max-width: 340px;
+	padding: 1rem;
+	color: var(--text);
+	background-color: var(--surface);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	box-shadow: 0 6px 20px #0004;
+	overflow-wrap: anywhere;
 }
 
 hint:hover > hint-content {
-    display: block;
-}
-
-/*@position-try --below {
-    justify-self: anchor-center;
-    top: anchor(bottom);
-}*/
-
-@position-try --below-right {
-    position-area: none;
-    left: anchor(left);
-}
-
-@position-try --below-left {
-    position-area: none;
-    right: anchor(right);
+	display: flex;
 }

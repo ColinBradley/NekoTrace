@@ -1,31 +1,44 @@
-﻿.page {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto minmax(0, 1fr);
+.library-names {
+	position: relative;
+	z-index: 1;
+	display: block;
+	overflow: hidden;
+	color: inherit;
+	text-decoration: none;
+	text-overflow: ellipsis;
 }
 
-.spans {
-    grid-row: 2;
-    overflow: auto;
-    display: grid;
-    align-items: start;
+/* This column has a key rather than options, so its button is a question mark. */
+.list ::deep .spans-grid thead th.spread .col-options-button {
+	mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.2M12 17.5v.01" /></svg>');
 }
 
-.span-names, .has-error-options {
-    display: flex;
-    flex-direction: column;
-    gap: .3em;
+/* Lines the key up with the column's right edge. The key is wider than this last column, so it would otherwise run off the page. */
+.list ::deep .spans-grid th.spread .col-options {
+	left: auto;
+	right: 0;
 }
 
-    .span-names .span-name-toggle, .has-error-options label {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        gap: .5em;
-    }
+.list ::deep .spans-grid {
+	grid-template-columns: minmax(20ch, 1fr) fit-content(32ch) repeat(3, min-content) minmax(min-content, 9em) repeat(3, min-content) 16em;
+}
 
-    .span-names .count {
-        font-size: .8em;
-        flex-grow: 1;
-        text-align: right;
-    }
+@media (max-width: 1400px) {
+	.list ::deep .spans-grid {
+		grid-template-columns: minmax(20ch, 1fr) repeat(3, min-content) minmax(min-content, 9em) repeat(3, min-content) 16em;
+	}
+
+		.list ::deep .spans-grid .library {
+			display: none;
+		}
+}
+
+@media (max-width: 1000px) {
+	.list ::deep .spans-grid {
+		grid-template-columns: minmax(20ch, 1fr) repeat(3, min-content) minmax(min-content, 9em) repeat(3, min-content);
+	}
+
+		.list ::deep .spans-grid .spread {
+			display: none;
+		}
+}

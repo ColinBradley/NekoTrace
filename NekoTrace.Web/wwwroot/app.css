@@ -1,6 +1,26 @@
 :root {
 	color-scheme: light dark;
-	font-family: sans-serif;
+	font-family: system-ui, sans-serif;
+	font-size: 87.5%;
+	line-height: 1.4;
+
+	--surface: light-dark(#ffffff, #111316);
+	--surface-raised: light-dark(#f4f5f7, #1a1d21);
+	--surface-hover: light-dark(#eef1f4, #1e2227);
+	--border: light-dark(#dfe3e8, #2b3037);
+	--border-strong: light-dark(#b9c0c9, #4a525c);
+	--text: light-dark(#1b1f24, #e4e7eb);
+	--text-muted: light-dark(#5a6370, #98a1ad);
+	/* The colour of anything selected or switched on. The trace viewer's styles.ts outlines the selected span in the same colour. */
+	--accent: light-dark(#b34d14, #ee9a68);
+	--accent-surface: light-dark(#fcefe7, #33241b);
+	--danger: light-dark(#bf2626, #ff8078);
+	--danger-surface: light-dark(#fdeeee, #2b181a);
+	--radius: 5px;
+
+	background-color: var(--surface);
+	color: var(--text);
+	accent-color: var(--accent);
 }
 
 body {
@@ -20,12 +40,18 @@ body {
 }
 
 a {
-	color: light-dark(#2f6390, #758da3);
+	color: light-dark(#2a5f93, #8fb8dd);
+	text-underline-offset: .15em;
 }
 
-	a.active {
-		color: light-dark(#163d60, #aecbe6);
+	a:not(:hover) {
+		text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
 	}
+
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
 
 h1:focus {
 	outline: none;
@@ -59,24 +85,75 @@ label {
 	align-items: start;
 }
 
-button, input::file-selector-button {
-	font-size: 1em;
-	padding: .2em 1em;
-	align-self: end;
+button, .button {
+	display: inline-flex;
+	flex-direction: row;
+	align-items: center;
+	gap: .4em;
+	height: 28px;
+	padding: 0 .75em;
+	font: inherit;
+	white-space: nowrap;
+	color: var(--text);
+	text-decoration: none;
+	background-color: var(--surface);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	cursor: pointer;
 }
+
+	:is(button, .button):hover {
+		background-color: var(--surface-hover);
+	}
+
+	:is(button, .button):disabled {
+		opacity: .5;
+		cursor: default;
+	}
+
+	/* For actions that shouldn't compete with the content beside them. */
+	:is(button, .button).quiet {
+		padding: 0 .5em;
+		color: var(--text-muted);
+		background-color: transparent;
+		border-color: transparent;
+	}
+
+		:is(button, .button).quiet:hover {
+			color: var(--text);
+			background-color: var(--surface-hover);
+		}
+
+		:is(button, .button).quiet.danger:hover {
+			color: var(--danger);
+			background-color: var(--danger-surface);
+		}
 
 input {
-	padding: .2em;
-	font-size: 1em;
+	padding: .2em .5em;
+	font: inherit;
 }
 
-	input[type=file] {
-		padding: 0;
+	input:not([type=checkbox], [type=file]) {
+		height: 28px;
+		color: var(--text);
+		background-color: var(--surface);
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius);
 	}
 
-	input[type=datetime-local] {
-		font-size: 1rem; /* I guess there's a part inside of the input that changes the font size ¬_¬ */
-	}
+		input::placeholder {
+			color: var(--text-muted);
+			opacity: .8;
+		}
+
+[popover] {
+	color: var(--text);
+	background-color: var(--surface);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	box-shadow: 0 6px 20px #0004;
+}
 
 form {
 	padding: 1em;
@@ -88,17 +165,6 @@ form {
 	gap: 1em;
 }
 
-.inline-controls {
-	display: flex;
-	flex-direction: row;
-	align-items: end;
-	gap: 1em;
-}
-
-	.inline-controls :is(input, button):not(input[type=checkbox]), .inline-controls input::file-selector-button {
-		height: 30px;
-	}
-
 .inline-control {
 	display: flex;
 	flex-direction: row;
@@ -106,7 +172,8 @@ form {
 }
 
 input[type=checkbox] {
-	zoom: 1.3;
+	width: 1.1em;
+	height: 1.1em;
 }
 
 .valid.modified:not([type=checkbox]) {
@@ -147,13 +214,12 @@ input[type=checkbox] {
 .quickgrid {
 	display: grid;
 	grid-template-columns: minmax(min-content, 1fr) min-content min-content min-content min-content min-content;
-	gap: 3px;
 }
 
 	.quickgrid thead {
 		position: sticky;
 		top: 0;
-		z-index: 1;
+		z-index: 2;
 	}
 
 	.quickgrid thead, .quickgrid tr, .quickgrid tbody {
@@ -163,47 +229,242 @@ input[type=checkbox] {
 	}
 
 th {
-	font-weight: normal;
-	background-color: light-dark(#d9dee5, #374151);
+	font-weight: 600;
+	color: var(--text-muted);
+	background-color: var(--surface-raised);
+	border-bottom: 1px solid var(--border);
 }
 
 td {
 	overflow: hidden;
-	padding: .3em;
+	padding: 0 .8em;
+	line-height: 27px;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
 
+/* The grid's ItemSize has to match this height, because the grid uses ItemSize to work out which rows to draw. */
 .quickgrid tbody tr {
 	height: 28px;
 }
 
 	.quickgrid tbody tr:hover {
-		background-color: light-dark(#e3edf5, #1c2831);
+		background-color: var(--surface-hover);
 	}
 
 	.quickgrid tbody tr:has(.trace-error-true,.span-error-true) {
-		background-color: light-dark(#ff000030, #ff000057);
+		background-color: var(--danger-surface);
 	}
 
 		.quickgrid tbody tr:has(.trace-error-true,.span-error-true):hover {
-			background-color: light-dark(#ff000050, #ff000080);
+			background-color: color-mix(in srgb, var(--danger) 18%, var(--surface));
 		}
 
-.quickgrid .col-header-content {
-	padding: .7em;
+:is(.trace-error-true, .span-error-true) {
+	color: var(--danger);
 }
+
+.quickgrid .col-header-content {
+	height: 30px;
+	padding: 0 .8em;
+	gap: .5em;
+}
+
+.quickgrid thead .col-title {
+	flex-direction: row;
+	flex-grow: 0;
+}
+
+.quickgrid :is(.col-justify-right, .col-justify-end) .col-header-content {
+	justify-content: end;
+}
+
+/* The options button goes on the side away from the values, so that the title lines up with them. */
+.quickgrid thead .col-options-button {
+	order: 1;
+}
+
+	.quickgrid thead :is(.col-justify-right, .col-justify-end) .col-options-button {
+		order: -1;
+	}
 
 .quickgrid .col-title {
-	gap: 1em;
+	gap: .3em;
+	white-space: nowrap;
 }
 
-.quickgrid .col-options-button {
-	cursor: pointer;
+/* QuickGrid's own icons are always black. These icons are masks instead, so that they take the text colour. */
+.quickgrid thead th :is(.sort-indicator, .col-options-button) {
+	flex: none;
+	width: 1em;
+	height: 1em;
+	padding: 0;
+	align-self: center;
+	background: currentColor;
+	border-radius: 0;
+	mask: center / contain no-repeat;
 }
+
+	.quickgrid thead th .col-options-button {
+		opacity: .55;
+		mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>');
+	}
+
+		.quickgrid thead th .col-options-button:hover, .quickgrid thead th .col-options-button[aria-expanded=true] {
+			opacity: 1;
+			background: var(--accent);
+		}
+
+	.quickgrid thead th .sort-indicator {
+		display: none;
+		mask-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>');
+	}
+
+		.quickgrid[theme] thead :is(.col-sort-asc, .col-sort-desc) .sort-indicator {
+			display: block;
+			background: currentColor;
+		}
 
 .quickgrid[theme=dark] .col-options {
-	background-color: canvas;
+	font-weight: normal;
+	color: var(--text);
+	background-color: var(--surface);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	box-shadow: 0 6px 20px #0004;
+	/* Otherwise the options shrink to the width of their column. */
+	width: max-content;
+	/* Leaves room for a column before this one, so that the options stay inside the list. */
+	max-width: min(90ch, 100cqw - 16em);
 	max-height: 70vh;
 	overflow: auto;
 }
+
+/* --- The pages that list things ------------------------------------------------------------------- */
+
+.page {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	grid-template-rows: auto minmax(0, 1fr);
+}
+
+.toolbar {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .5em;
+	padding: .5em .8em;
+}
+
+	/* Takes a whole row, so that the controls always start on the row below. */
+	.toolbar h1 {
+		flex-basis: 100%;
+		font-size: 1.15em;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.toolbar .inline-control {
+		align-items: center;
+		margin-inline: .4em;
+	}
+
+	.toolbar form {
+		padding: 0;
+	}
+
+.attribute-filter {
+	flex-direction: row;
+	align-items: center;
+	gap: .5em;
+}
+
+	.attribute-filter input {
+		width: 34ch;
+	}
+
+.filter-chip {
+	max-width: 40ch;
+	color: var(--accent);
+	background-color: var(--accent-surface);
+	border-color: transparent;
+}
+
+.item-count {
+	margin-inline-start: auto;
+	padding-inline: .5em;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+#add-column-popover {
+	position-area: y-end;
+}
+
+	#add-column-popover form {
+		padding: 1em;
+	}
+
+.list {
+	container-type: inline-size;
+	grid-row: 2;
+	overflow: auto;
+	display: grid;
+	align-items: start;
+	border-top: 1px solid var(--border);
+}
+
+	.list > :is(.quickgrid, .empty) {
+		grid-area: 1/1;
+	}
+
+	.list tbody tr {
+		position: relative;
+	}
+
+		.list tbody tr:has(.row-link.active) {
+			background-color: var(--accent-surface);
+			box-shadow: inset 3px 0 var(--accent);
+		}
+
+	.list .row-link {
+		color: var(--text);
+		text-decoration: none;
+	}
+
+		/* Covers the whole row, so that a click anywhere on it follows the link. */
+		.list .row-link::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+		}
+
+.date {
+	margin-inline-end: .5em;
+	color: var(--text-muted);
+}
+
+.empty {
+	align-self: stretch;
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	padding-top: 40px;
+	opacity: .5;
+	user-select: none;
+}
+
+.has-error-options {
+	display: flex;
+	flex-direction: column;
+	gap: .3em;
+}
+
+	.has-error-options label {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: .6em;
+	}

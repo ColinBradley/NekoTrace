@@ -1,24 +1,21 @@
+import { createCheckbox } from "./checkBoxComponent.ts";
 import { createCopyableValueElement } from "./copyValueComponent.ts";
-import { formatAttributeValue, formatDuration, formatTime } from "./localValueFormatting.ts";
+import { formatAttributeValue, formatCount, formatDuration, formatPercentage, formatTime } from "./localValueFormatting.ts";
 import { getSelfTimeText } from "./selfTime.ts";
-import { getSpanKindName, type AttributeValue, type SpanItem } from "./types.ts";
-import { buildUrlWithAddedFilterValue, buildUrlWithParameter, queryOptionNames } from "./urlState.ts";
+import {
+    getSpanKindName,
+    StatusCode,
+    type AttributeValue,
+    type SpanColorGroup,
+    type SpanItem,
+} from "./types.ts";
+import { buildUrlWithAddedFilterValue, queryOptionNames, writeUrlParameter } from "./urlState.ts";
 
 const HIDE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M10.7 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a19.9 19.9 0 0 1-3.1 4.2" />
     <path d="M6.2 6.7A19.7 19.7 0 0 0 2 12s3.5 7 10 7a10.6 10.6 0 0 0 4.5-1" />
     <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
     <path d="m2 2 20 20" />
-</svg>`;
-
-const EXPAND_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m7 6 5 5 5-5" />
-    <path d="m7 13 5 5 5-5" />
-</svg>`;
-
-const COLLAPSE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m17 11-5-5-5 5" />
-    <path d="m17 18-5-5-5 5" />
 </svg>`;
 
 const EXPANDED_VALUES_CLASS_NAME = "expanded-values";
@@ -28,6 +25,9 @@ export interface SpanDetailsSettings {
 
     /** Whether every value is shown in full, rather than the hovered one alone. */
     readonly expandValues: boolean;
+
+    /** The attribute that spans are coloured by, which is the heading of the legend. */
+    readonly spanColorSelector: string;
 
     /** Where a span name links to, with {name} standing in for it. Nothing links when it is unset. */
     readonly spanNameHrefTemplate?: string;
@@ -45,7 +45,10 @@ export class SpanDetailsComponent {
     private settings: SpanDetailsSettings = {
         hiddenAttributeNames: new Set(),
         expandValues: true,
+        spanColorSelector: "",
     };
+
+    private colorGroups: readonly SpanColorGroup[] = [];
 
     public constructor(root: HTMLElement) {
         this.root = root;
@@ -67,7 +70,31 @@ export class SpanDetailsComponent {
         this.render();
     }
 
+    public setColorGroups(groups: readonly SpanColorGroup[]) {
+        this.colorGroups = [...groups].sort((a, b) => b.spanCount - a.spanCount);
+
+        if (this.span === undefined) {
+            this.render();
+        }
+    }
+
     private render() {
+        const focusedElement = document.activeElement;
+        const isWrapValuesFocused = focusedElement !== null && focusedElement === this.wrapValuesInput;
+
+        this.renderContent();
+
+        // Rendering replaces the checkbox, so using it from the keyboard would otherwise lose the focus.
+        if (isWrapValuesFocused) {
+            this.wrapValuesInput?.focus();
+        }
+    }
+
+    private get wrapValuesInput(): HTMLInputElement | null {
+        return this.root.querySelector<HTMLInputElement>(".wrap-values input");
+    }
+
+    private renderContent() {
         this.root.replaceChildren();
         this.root.classList.toggle(
             EXPANDED_VALUES_CLASS_NAME,
@@ -76,10 +103,22 @@ export class SpanDetailsComponent {
 
         const span = this.span;
         if (span === undefined) {
+            this.root.append(...this.createOverview());
             return;
         }
 
-        this.root.append(this.createCommandBar(span), this.createSpanList(span));
+        this.root.append(this.createHeader(span), this.createStatsList(span));
+
+        if (span.statusMessage !== undefined && span.statusMessage !== null && span.statusMessage !== "") {
+            const message = document.createElement("div");
+            message.className = "status-message";
+            message.classList.toggle("error", span.statusCode === StatusCode.Error);
+            message.append(createCopyableValueElement(span.statusMessage));
+
+            this.root.append(message);
+        }
+
+        this.root.append(this.createSpanList(span));
 
         if (span.events.length > 0) {
             const heading = document.createElement("h2");
@@ -93,62 +132,102 @@ export class SpanDetailsComponent {
         }
     }
 
-    private createCommandBar(span: SpanItem): HTMLElement {
-        const container = document.createElement("div");
-        container.className = "span-commands";
+    /** What the panel shows while no span is active: which spans each colour stands for. */
+    private createOverview(): HTMLElement[] {
+        if (this.colorGroups.length === 0) {
+            return [];
+        }
 
-        container.append(
-            createLink(
+        const tip = document.createElement("p");
+        tip.className = "tip";
+        tip.textContent = "Hover over a span to see its details, or click it to keep them here.";
+
+        const heading = document.createElement("h2");
+        heading.textContent = this.settings.spanColorSelector;
+
+        const legend = document.createElement("ul");
+        legend.className = "legend";
+        legend.append(...this.colorGroups.map(createLegendItem));
+
+        return [tip, heading, legend];
+    }
+
+    private createHeader(span: SpanItem): HTMLElement {
+        const container = document.createElement("div");
+        container.className = "span-header";
+
+        const nameHref = this.settings.spanNameHrefTemplate?.replace("{name}", encodeURIComponent(span.name));
+
+        const name = document.createElement("h2");
+        name.className = "name";
+        name.append(
+            createCopyableValueElement(
+                span.name,
+                nameHref === undefined ? undefined : createLink(span.name, nameHref)
+            )
+        );
+
+        const commands = document.createElement("div");
+        commands.className = "span-commands";
+        commands.append(
+            createHideSpansButton(
                 "Hide span",
                 buildUrlWithAddedFilterValue(queryOptionNames.hiddenSpanIds, span.id)
             ),
-            createLink(
-                "Hide spans with name",
+            createHideSpansButton(
+                "Hide all with this name",
                 buildUrlWithAddedFilterValue(queryOptionNames.hiddenSpanNames, span.name)
             ),
-            this.createExpandValuesButton()
+            this.createWrapValuesCheckbox()
         );
+
+        container.append(name, commands);
 
         return container;
     }
 
-    private createExpandValuesButton(): HTMLAnchorElement {
-        const expanded = this.settings.expandValues;
-
-        const button = document.createElement("a");
-        button.className = "icon-button expand-values-button";
-        button.title = expanded
-            ? "Toggle value visibility - click to collapse."
-            : "Toggle value visibility - click to expand.";
-        button.href = buildUrlWithParameter(
-            queryOptionNames.expandSpanValues,
-            expanded ? "false" : undefined
+    private createWrapValuesCheckbox(): HTMLElement {
+        const checkbox = createCheckbox(
+            "Wrap long values",
+            checked => writeUrlParameter(queryOptionNames.expandSpanValues, checked ? undefined : "false")
         );
-        button.innerHTML = expanded ? COLLAPSE_ICON : EXPAND_ICON;
 
-        return button;
+        checkbox.root.classList.add("wrap-values");
+        checkbox.root.title = "When this is off, each value is cut to one line until you hover over it.";
+        checkbox.input.checked = this.settings.expandValues;
+
+        return checkbox.root;
+    }
+
+    private createStatsList(span: SpanItem): HTMLElement {
+        const list = document.createElement("dl");
+        list.className = "span-stats";
+
+        const stats = [
+            createRow("Duration", "duration", span.durationText),
+            ...(span.children.length > 0 ? [createRow("Self time", "duration", getSelfTimeText(span))] : []),
+            createRow("Start", "duration", formatDuration(span.adjustedStartTimeMs - this.traceStartMs)),
+            ...(this.settings.maxSpanDurationMsByName === undefined
+                ? []
+                : [createRow("Of slowest", "performance", this.getPerformanceText(span))]),
+            createRow("Kind", "kind", getSpanKindName(span.kind)),
+        ];
+
+        for (const row of stats) {
+            const stat = document.createElement("div");
+            stat.append(...row);
+            list.append(stat);
+        }
+
+        return list;
     }
 
     private createSpanList(span: SpanItem): HTMLElement {
         const list = document.createElement("dl");
         list.className = "span-info";
 
-        const nameHref = this.settings.spanNameHrefTemplate?.replace("{name}", encodeURIComponent(span.name));
-
-        list.append(
-            ...createRow("Name", "name", span.name, nameHref === undefined ? undefined : createLink(span.name, nameHref)),
-            ...createRow("Start", "duration", formatDuration(span.adjustedStartTimeMs - this.traceStartMs)),
-            ...createRow("Duration", "duration", span.durationText),
-            ...(span.children.length > 0 ? createRow("Self time", "duration", getSelfTimeText(span)) : []),
-            ...(this.settings.maxSpanDurationMsByName === undefined
-                ? []
-                : createRow("Performance", "performance", this.getPerformanceText(span))),
-            ...createRow("Kind", "kind", getSpanKindName(span.kind)),
-            ...createRow("Parent", "parent", span.parent?.name ?? "")
-        );
-
-        if (span.statusMessage !== undefined && span.statusMessage !== null && span.statusMessage !== "") {
-            list.append(...createRow("Message", "status-message", span.statusMessage));
+        if (span.parent !== undefined) {
+            list.append(...createRow("Parent", "parent", span.parent.name));
         }
 
         const attributeNames = Object.keys(span.attributes)
@@ -206,10 +285,33 @@ export class SpanDetailsComponent {
             return "";
         }
 
-        const percentage = ((span.endTimeMs - span.startTimeMs) / maxDurationMs) * 100;
-
-        return "p" + Number(percentage.toPrecision(3)).toLocaleString();
+        return formatPercentage((span.endTimeMs - span.startTimeMs) / maxDurationMs);
     }
+}
+
+function createLegendItem(group: SpanColorGroup): HTMLElement {
+    const swatch = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const square = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    square.setAttribute("width", "100%");
+    square.setAttribute("height", "100%");
+    square.setAttribute("fill", group.color);
+    swatch.append(square);
+
+    const text = group.value === undefined ? "" : formatAttributeValue(group.value);
+
+    const value = document.createElement("span");
+    value.className = "text";
+    value.title = text;
+    value.textContent = text === "" ? "(none)" : text;
+
+    const count = document.createElement("span");
+    count.className = "count";
+    count.textContent = formatCount(group.spanCount);
+
+    const item = document.createElement("li");
+    item.append(swatch, value, count);
+
+    return item;
 }
 
 function createRow(label: string, valueClass: string, value: string, content?: Node): [HTMLElement, HTMLElement] {
@@ -229,6 +331,16 @@ function createLink(text: string, href: string): HTMLAnchorElement {
     link.textContent = text;
 
     return link;
+}
+
+function createHideSpansButton(text: string, href: string): HTMLAnchorElement {
+    const button = document.createElement("a");
+    button.className = "command-button";
+    button.href = href;
+    button.innerHTML = HIDE_ICON;
+    button.append(text);
+
+    return button;
 }
 
 function createHideAttributeButton(name: string): HTMLAnchorElement {

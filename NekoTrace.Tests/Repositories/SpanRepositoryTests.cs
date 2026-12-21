@@ -120,6 +120,45 @@ public sealed class SpanRepositoryTests
     }
 
     [Fact]
+    public void Durations_FollowTheSpansAsTheyComeAndGo()
+    {
+        using var repository = new SpanRepository();
+
+        var slow = Fake.Span(id: "0000000000000001", durationMs: 30);
+
+        repository.AddSpan(slow);
+
+        Assert.Equal(30, repository.Durations.TotalMs);
+
+        repository.AddSpan(Fake.Span(id: "0000000000000002", durationMs: 10));
+
+        Assert.Equal(40, repository.Durations.TotalMs);
+
+        repository.RemoveSpan(slow);
+
+        Assert.Equal(10, repository.Durations.TotalMs);
+    }
+
+    [Fact]
+    public void LibraryNames_ListsEachLibraryOnceInOrder()
+    {
+        using var repository = new SpanRepository();
+
+        Assert.Empty(repository.LibraryNames);
+
+        repository.AddSpan(WithLibrary("0000000000000001", "System.Net.Http"));
+        repository.AddSpan(WithLibrary("0000000000000002", "Npgsql"));
+        repository.AddSpan(WithLibrary("0000000000000003", "System.Net.Http"));
+        repository.AddSpan(WithLibrary("0000000000000004", string.Empty));
+        repository.AddSpan(Fake.Span(id: "0000000000000005"));
+
+        Assert.Equal(["Npgsql", "System.Net.Http"], repository.LibraryNames);
+
+        static SpanData WithLibrary(string id, string name) =>
+            Fake.Span(id: id, attributes: new() { ["otel.library.name"] = name });
+    }
+
+    [Fact]
     public void RemoveSpan_RecomputesTheExtremes()
     {
         using var repository = new SpanRepository();

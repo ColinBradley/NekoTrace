@@ -1,6 +1,6 @@
-﻿/*
+/*
  * Only the frame around the view. Everything inside <neko-trace-view> is styled by
- * NekoTrace.TraceView/trace-view.css, which this page links from App.razor.
+ * scripts/trace-view/styles.ts.
  */
 
 .trace {
@@ -13,22 +13,39 @@
 
 /* The view sizes itself to the box it is given, so that box is what there is to decide here. */
 .trace.small {
-	width: min(50vw, 900px);
+	width: min(55vw, 1100px);
+	border-top: 1px solid var(--border);
+	border-left: 1px solid var(--border);
 }
 
-.trace.full {
-	grid-template-rows: min-content min-content minmax(0, 1fr);
-}
-
-.commands {
+.header {
+	display: flex;
 	align-items: center;
-	padding: .5em;
-}
-
-.close {
-	margin-inline-start: auto;
+	gap: .8em;
+	padding: .4em .5em .4em .8em;
 }
 
 h1 {
-	padding: .3em;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 1.15em;
+	font-weight: 600;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
+
+.summary {
+	flex: 1 1 auto;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.commands {
+	display: flex;
+	align-items: center;
+}
+
+	.close {
+		font-size: 1.5em;
+	}

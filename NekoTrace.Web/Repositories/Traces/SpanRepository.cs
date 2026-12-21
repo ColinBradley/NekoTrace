@@ -1,5 +1,6 @@
 ﻿namespace NekoTrace.Web.Repositories.Traces;
 
+using NekoTrace.Web.Analysis.Results;
 using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
@@ -8,6 +9,7 @@ public sealed class SpanRepository : IDisposable
 {
     private readonly BetterReaderWriterLock mLock = new();
     private TimeSpan? mAverageDuration;
+    private SpansSummary? mSummary;
 
     public string Name { get; private set; } = string.Empty;
 
@@ -48,6 +50,43 @@ public sealed class SpanRepository : IDisposable
 
             return mAverageDuration.Value;
         }
+    }
+
+    internal DurationStatistics Durations => this.GetSummary().Durations;
+
+    /// <summary>
+    /// The instrumentation libraries that recorded the spans, in alphabetical order.
+    /// </summary>
+    internal ImmutableArray<string> LibraryNames => this.GetSummary().LibraryNames;
+
+    /// <summary>
+    /// Gets the values that are worked out from all of the spans.
+    /// </summary>
+    private SpansSummary GetSummary()
+    {
+        // The summary is kept until the spans change,
+        // because the list of span names can be sorted by these values on every render.
+        var spans = this.Spans;
+        var summary = mSummary;
+
+        if (summary is null || !ReferenceEquals(summary.Spans, spans))
+        {
+            // Two readers can both get here and do the same work, which is harmless.
+            mSummary = summary = new SpansSummary(
+                spans,
+                DurationStatistics.From([.. spans.Select(s => s.Duration.TotalMilliseconds)]),
+                [
+                    .. spans
+                        .Select(s => s.TryGetAttributeValue("otel.library.name") as string)
+                        .OfType<string>()
+                        .Where(n => n.Length > 0)
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal),
+                ]
+            );
+        }
+
+        return summary;
     }
 
     internal void AddSpan(SpanData span)
@@ -96,4 +135,10 @@ public sealed class SpanRepository : IDisposable
     {
         mLock.Dispose();
     }
+
+    private sealed record SpansSummary(
+        ImmutableList<SpanData> Spans,
+        DurationStatistics Durations,
+        ImmutableArray<string> LibraryNames
+    );
 }

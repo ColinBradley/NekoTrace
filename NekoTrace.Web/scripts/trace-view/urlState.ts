@@ -4,6 +4,10 @@ export interface TraceViewOptions {
     readonly highlightSelfTime: boolean;
     readonly showMinimap: boolean;
     readonly expandSpanValues: boolean;
+
+    /** The attribute that spans are coloured by, or undefined for the host's default. */
+    readonly spanColorSelector?: string;
+
     readonly selectedSpanId?: string;
     readonly hiddenSpanNames: Set<string>;
     readonly hiddenSpanIds: Set<string>;
@@ -16,6 +20,7 @@ export const queryOptionNames = {
     highlightSelfTime: "highlightSelfTime",
     showMinimap: "showMinimap",
     expandSpanValues: "expandSpanValues",
+    spanColorSelector: "SpanColorSelector",
     selectedSpanId: "selectedSpanId",
     hiddenSpanNames: "hiddenSpanNames",
     hiddenSpanIds: "hiddenSpanIds",
@@ -31,6 +36,7 @@ export function readOptionsFromUrl(): TraceViewOptions {
         highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() === "true",
         showMinimap: searchParams.get(queryOptionNames.showMinimap)?.toLowerCase() !== "false",
         expandSpanValues: searchParams.get(queryOptionNames.expandSpanValues)?.toLowerCase() !== "false",
+        spanColorSelector: searchParams.get(queryOptionNames.spanColorSelector) || undefined,
         selectedSpanId: searchParams.get(queryOptionNames.selectedSpanId) ?? undefined,
         hiddenSpanNames: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanNames))),
         hiddenSpanIds: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanIds))),
