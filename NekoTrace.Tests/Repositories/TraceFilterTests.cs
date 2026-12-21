@@ -104,8 +104,10 @@ public sealed class TraceFilterParseTests
         Assert.True(filter.HasError);
         Assert.Equal(["GET /health", "GET /ping"], filter.IgnoredTraceNames.Order().ToArray());
         Assert.Equal(["GET /things"], filter.ExclusiveTraceNames!.Order().ToArray());
-        Assert.Equal("checkout", filter.SpanAttributeFilter["service.name"]);
-        Assert.Equal("gold", filter.SpanAttributeFilter["tier"]);
+        Assert.Equal(
+            [KeyValuePair.Create("service.name", "checkout"), KeyValuePair.Create("tier", "gold")],
+            filter.SpanAttributeFilter
+        );
         Assert.Equal(new DateTimeOffset(2026, 8, 8, 10, 0, 0, TimeSpan.Zero), filter.StartTime);
         Assert.Equal(new DateTimeOffset(2026, 8, 8, 11, 0, 0, TimeSpan.Zero), filter.EndTime);
         Assert.False(filter.IsEmpty);
@@ -149,15 +151,15 @@ public sealed class TraceFilterParseTests
     {
         var filter = TraceFilter.Parse("SpanAttributeFilter=db.statement=a=b");
 
-        Assert.Equal("a=b", filter.SpanAttributeFilter["db.statement"]);
+        Assert.Equal([KeyValuePair.Create("db.statement", "a=b")], filter.SpanAttributeFilter);
     }
 
     [Fact]
-    public void Parse_KeepsTheFirstOfADuplicatedAttributeKey()
+    public void Parse_KeepsEveryValueOfARepeatedAttributeKey()
     {
         var filter = TraceFilter.Parse("SpanAttributeFilter=tier=gold;tier=silver");
 
-        Assert.Equal("gold", Assert.Single(filter.SpanAttributeFilter).Value);
+        Assert.Equal(["gold", "silver"], filter.SpanAttributeFilter.Select(p => p.Value));
     }
 
     [Theory]

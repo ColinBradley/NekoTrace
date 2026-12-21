@@ -1,6 +1,7 @@
 namespace NekoTrace.Web.Repositories.Traces;
 
 using Microsoft.AspNetCore.WebUtilities;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -21,7 +22,11 @@ public sealed record TraceFilter
 
     public ImmutableHashSet<string>? ExclusiveTraceNames { get; init; }
 
-    public ImmutableDictionary<string, string> SpanAttributeFilter { get; init; } = ImmutableDictionary<string, string>.Empty;
+    /// <summary>
+    /// Key and value pairs, of which at least one span has to have at least one.
+    /// A key can be repeated, to match any of its values.
+    /// </summary>
+    public ImmutableArray<KeyValuePair<string, string>> SpanAttributeFilter { get; init; } = [];
 
     public DateTimeOffset? StartTime { get; init; }
 
@@ -227,21 +232,10 @@ public sealed record TraceFilter
 
         if (query.TryGetValue("SpanAttributeFilter", out var spanAttributeFilterValue))
         {
-            var filterString = spanAttributeFilterValue.FirstOrDefault();
-            if (!string.IsNullOrEmpty(filterString))
+            filter = filter with
             {
-                var pairs = filterString.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(pair => pair.Split('=', 2))
-                    .Where(parts => parts.Length == 2)
-                    .Select(parts => new KeyValuePair<string, string>(parts[0].Trim(), parts[1].Trim()))
-                    .Where(kvp => !string.IsNullOrEmpty(kvp.Key))
-                    .DistinctBy(kvp => kvp.Key, StringComparer.Ordinal);
-
-                filter = filter with
-                {
-                    SpanAttributeFilter = pairs.ToImmutableDictionary(StringComparer.Ordinal)
-                };
-            }
+                SpanAttributeFilter = AttributeMatcher.Parse(spanAttributeFilterValue.FirstOrDefault()).Pairs
+            };
         }
 
         if (query.TryGetValue("StartTime", out var startTimeValue)

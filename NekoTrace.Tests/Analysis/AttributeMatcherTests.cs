@@ -27,6 +27,16 @@ public sealed class AttributeMatcherTests
     }
 
     [Fact]
+    public void Matches_TakesAnyValueOfARepeatedKey()
+    {
+        var matcher = AttributeMatcher.Parse("status=500;status=404");
+
+        Assert.True(matcher.Matches(Fake.Span(attributes: new() { ["status"] = 500L })));
+        Assert.True(matcher.Matches(Fake.Span(attributes: new() { ["status"] = 404L })));
+        Assert.False(matcher.Matches(Fake.Span(attributes: new() { ["status"] = 200L })));
+    }
+
+    [Fact]
     public void Matches_AllowsAnEqualsSignInTheValue()
     {
         var matcher = AttributeMatcher.Parse("db.statement=a=b");

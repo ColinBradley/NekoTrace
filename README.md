@@ -24,7 +24,7 @@ The viewer replaces Grafana's own trace view in Explore, Traces Drilldown and da
 
 Check out a demo [here](https://www.youtube.com/watch?v=FP72uz0fI4Y).
 
-![Screenshot of app](Content/Screenshot-2025-11-11.png)
+![The trace list beside a checkout trace, with a failed card charge selected](Content/Screenshot-2026-12-21.png)
 
 ## Notes
 
