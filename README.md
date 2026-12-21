@@ -28,7 +28,7 @@ Check out a demo [here](https://www.youtube.com/watch?v=FP72uz0fI4Y).
 
 ## Notes
 
-This is a work in progress, but very usable (well, I think so - despite it being a little ugly).
+This is a work in progress, but very usable (well, I think so).
 
 Neko means cat in Japanese, cats are small and cute. They are not dogs with lots of data. A lot of good names were taken.
 
