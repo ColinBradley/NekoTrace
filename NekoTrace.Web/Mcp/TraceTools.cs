@@ -6,6 +6,7 @@ using NekoTrace.Web.Analysis.Formatting;
 using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Analysis.Results;
 using NekoTrace.Web.Repositories.Traces;
+using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 using System.ComponentModel;
 using static OpenTelemetry.Proto.Trace.V1.Span.Types;
@@ -87,8 +88,8 @@ public sealed class TraceTools
                 DurationMaximum = maxDurationSeconds,
                 StartTime = SpanQuery.ParseTimestamp(startedAfter),
                 EndTime = SpanQuery.ParseTimestamp(startedBefore),
-                ExclusiveTraceNames = rootSpanNames is null ? null : Split(rootSpanNames),
-                IgnoredTraceNames = Split(excludeRootSpanNames),
+                ExclusiveTraceNames = rootSpanNames is null ? null : NameList.Parse(rootSpanNames),
+                IgnoredTraceNames = NameList.Parse(excludeRootSpanNames),
                 SpanAttributeFilter = AttributeMatcher.Parse(spanAttributeFilter).Pairs,
             },
             limit
@@ -202,8 +203,8 @@ public sealed class TraceTools
                 new TreeViewOptions()
                 {
                     CollapseThreshold = collapseThreshold,
-                    ExpandedNames = Split(expandNames),
-                    HiddenSpanNames = Split(hiddenSpanNames),
+                    ExpandedNames = NameList.Parse(expandNames),
+                    HiddenSpanNames = NameList.Parse(hiddenSpanNames),
                     MaxDepth = maxSpanDepth,
                     RootSpanId = startAtSpanId,
                 },
@@ -311,8 +312,4 @@ public sealed class TraceTools
 
     private static string Found(TraceView? view, string traceId) =>
         view?.Text ?? ("No trace with id '" + traceId + "'. Call list_traces to see what is held.");
-
-    private static ImmutableHashSet<string> Split(string? value) =>
-        value?.Split('|', StringSplitOptions.RemoveEmptyEntries).ToImmutableHashSet(StringComparer.Ordinal)
-            ?? ImmutableHashSet<string>.Empty;
 }

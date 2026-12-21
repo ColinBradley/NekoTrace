@@ -2,6 +2,7 @@ namespace NekoTrace.Web.UI.Pages;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Services;
 using NekoTrace.Web.UI.Components;
@@ -84,23 +85,11 @@ public sealed partial class Home : IDisposable
                     DurationMinimum = this.DurationMinimum,
                     DurationMaximum = this.DurationMaximum,
                     HasError = this.HasError,
-                    IgnoredTraceNames = string.IsNullOrEmpty(this.IgnoredTraceNames)
-                        ? ImmutableHashSet<string>.Empty
-                        : this.IgnoredTraceNames.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                            .ToImmutableHashSet(StringComparer.Ordinal),
+                    IgnoredTraceNames = NameList.Parse(this.IgnoredTraceNames),
                     ExclusiveTraceNames = string.IsNullOrEmpty(this.ExclusiveTraceNames)
                         ? null
-                        : this.ExclusiveTraceNames.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                            .ToImmutableHashSet(StringComparer.Ordinal),
-                    SpanAttributeFilter = string.IsNullOrEmpty(this.SpanAttributeFilter)
-                        ? ImmutableDictionary<string, string>.Empty
-                        : this.SpanAttributeFilter.Split(';', StringSplitOptions.RemoveEmptyEntries)
-                            .Select(pair => pair.Split('=', 2))
-                            .Where(parts => parts.Length == 2)
-                            .Select(parts => new KeyValuePair<string, string>(parts[0].Trim(), parts[1].Trim()))
-                            .Where(kvp => !string.IsNullOrEmpty(kvp.Key))
-                            .DistinctBy(kvp => kvp.Key, StringComparer.Ordinal)
-                            .ToImmutableDictionary(StringComparer.Ordinal),
+                        : NameList.Parse(this.ExclusiveTraceNames),
+                    SpanAttributeFilter = AttributeMatcher.Parse(this.SpanAttributeFilter).Pairs,
                     StartTime = this.BrowserTimeZone.ParseInputToLocal(this.StartTime),
                     EndTime = this.BrowserTimeZone.ParseInputToLocal(this.EndTime),
                 };
@@ -164,7 +153,7 @@ public sealed partial class Home : IDisposable
             if (this.DurationMinimum is double durationMinimum)
             {
                 yield return (
-                    $"≥ {Durations.Format(TimeSpan.FromSeconds(durationMinimum))}",
+                    $"≥ {Durations.FormatSeconds(durationMinimum)}",
                     this.GetUriWithout(nameof(this.DurationMinimum))
                 );
             }
@@ -172,7 +161,7 @@ public sealed partial class Home : IDisposable
             if (this.DurationMaximum is double durationMaximum)
             {
                 yield return (
-                    $"≤ {Durations.Format(TimeSpan.FromSeconds(durationMaximum))}",
+                    $"≤ {Durations.FormatSeconds(durationMaximum)}",
                     this.GetUriWithout(nameof(this.DurationMaximum))
                 );
             }
@@ -224,11 +213,11 @@ public sealed partial class Home : IDisposable
     {
         if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
         {
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
 
             await Task.Delay(500);
 
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);
         }
     }

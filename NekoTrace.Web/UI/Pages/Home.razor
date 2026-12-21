@@ -1,4 +1,5 @@
 ﻿@page "/"
+@inherits LiveComponentBase
 
 @using Microsoft.AspNetCore.Components.QuickGrid
 
@@ -86,8 +87,8 @@
 		{
 			<a href="@filter.ClearHref"
 			   class="button filter-chip"
-			   title="Clear this filter">
-				@filter.Text
+			   title="Clear this filter: @filter.Text">
+				<span class="filter-text">@filter.Text</span>
 				<span aria-hidden="true">×</span>
 			</a>
 		}

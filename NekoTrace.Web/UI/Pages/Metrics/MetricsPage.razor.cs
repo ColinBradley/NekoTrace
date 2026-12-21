@@ -122,6 +122,7 @@ public sealed partial class MetricsPage : IDisposable
 
     /// <summary>
     /// Gets the latest bucket counts of each of a metric's histograms.
+    /// Every series has the same buckets in the same order, because the chart matches them up by position.
     /// Buckets that are empty in every histogram are left out.
     /// </summary>
     private static IEnumerable<(string Name, HistogramItem[] Items)> GetHistogramSeries(MetricHistograms metric)
@@ -130,16 +131,32 @@ public sealed partial class MetricsPage : IDisposable
         [
             .. metric.Histograms
                 .OrderBy(h => h.Key, StringComparer.Ordinal)
-                .Select(h => (h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
+                .Select(h => (h.Key is "" ? metric.Name : h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
         ];
 
-        var usedLabels = series
-            .SelectMany(s => s.Items)
-            .Where(i => i.Count > 0)
-            .Select(i => i.Label)
-            .ToHashSet(StringComparer.Ordinal);
+        HistogramItem[] usedBuckets =
+        [
+            .. series
+                .SelectMany(s => s.Items)
+                .Where(i => i.Count > 0)
+                .DistinctBy(i => i.Label, StringComparer.Ordinal)
+                .OrderBy(i => i.UpperBound)
+                .ThenBy(i => i.LowerBound),
+        ];
 
-        return series.Select(s => (s.Name, s.Items.Where(i => usedLabels.Contains(i.Label)).ToArray()));
+        return series.Select(
+            s =>
+            {
+                var countsByLabel = s.Items.ToDictionary(i => i.Label, i => i.Count, StringComparer.Ordinal);
+
+                return (
+                    s.Name,
+                    usedBuckets
+                        .Select(b => b with { Count = countsByLabel.GetValueOrDefault(b.Label) })
+                        .ToArray()
+                );
+            }
+        );
     }
 
     private static HistogramItem[] GetHistogramItems(HistogramDataPoint histogram)
@@ -155,7 +172,9 @@ public sealed partial class MetricsPage : IDisposable
                         count,
                         index < bounds.Count
                             ? $"≤ {bounds[index]}"
-                            : bounds.Count > 0 ? $"> {bounds[^1]}" : "All"
+                            : bounds.Count > 0 ? $"> {bounds[^1]}" : "All",
+                        index is 0 ? double.NegativeInfinity : bounds[index - 1],
+                        index < bounds.Count ? bounds[index] : double.PositiveInfinity
                     )
             ),
         ];
@@ -202,7 +221,7 @@ public sealed partial class MetricsPage : IDisposable
 
     private void Refresh()
     {
-        _ = this.InvokeAsync(
+        _ = this.InvokeForViewerAsync(
             () =>
             {
                 // We might still be waiting on the component to render,
@@ -257,5 +276,5 @@ public sealed partial class MetricsPage : IDisposable
         mPreviouslySelectedMetric?.Updated -= this.Refresh;
     }
 
-    private sealed record HistogramItem(ulong Count, string Label);
+    private sealed record HistogramItem(ulong Count, string Label, double LowerBound, double UpperBound);
 }

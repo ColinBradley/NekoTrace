@@ -18,6 +18,9 @@ const HIDE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
     <path d="m2 2 20 20" />
 </svg>`;
 
+// The largest error in the difference between two epoch times in milliseconds.
+const EPOCH_MS_PRECISION = 0.0005;
+
 const EXPANDED_VALUES_CLASS_NAME = "expanded-values";
 
 export interface SpanDetailsSettings {
@@ -71,7 +74,11 @@ export class SpanDetailsComponent {
     }
 
     public setColorGroups(groups: readonly SpanColorGroup[]) {
-        this.colorGroups = [...groups].sort((a, b) => b.spanCount - a.spanCount);
+        this.colorGroups = [...groups].sort(
+            (a, b) =>
+                Number(a.otherValueCount !== undefined) - Number(b.otherValueCount !== undefined)
+                || b.spanCount - a.spanCount
+        );
 
         if (this.span === undefined) {
             this.render();
@@ -285,8 +292,23 @@ export class SpanDetailsComponent {
             return "";
         }
 
-        return formatPercentage((span.endTimeMs - span.startTimeMs) / maxDurationMs);
+        const durationMs = span.endTimeMs - span.startTimeMs;
+
+        // The span's times are epoch milliseconds in doubles, so the slowest span can come out just short of the longest.
+        return formatPercentage(
+            maxDurationMs - durationMs < EPOCH_MS_PRECISION ? 1 : durationMs / maxDurationMs
+        );
     }
+}
+
+function getLegendText(group: SpanColorGroup): string {
+    if (group.otherValueCount !== undefined) {
+        return group.otherValueCount === 1
+            ? "1 other value"
+            : `${formatCount(group.otherValueCount)} other values`;
+    }
+
+    return formatAttributeValue(group.value) || "(none)";
 }
 
 function createLegendItem(group: SpanColorGroup): HTMLElement {
@@ -297,12 +319,12 @@ function createLegendItem(group: SpanColorGroup): HTMLElement {
     square.setAttribute("fill", group.color);
     swatch.append(square);
 
-    const text = group.value === undefined ? "" : formatAttributeValue(group.value);
+    const text = getLegendText(group);
 
     const value = document.createElement("span");
     value.className = "text";
     value.title = text;
-    value.textContent = text === "" ? "(none)" : text;
+    value.textContent = text;
 
     const count = document.createElement("span");
     count.className = "count";

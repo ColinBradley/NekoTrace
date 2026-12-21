@@ -358,6 +358,8 @@ neko-trace-view .copy-button {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: 0;
+    display: block;
+    height: auto;
     padding: 0.1em .2em;
     font-size: 1em;
     /* The icons must not inherit the whitespace of a value that kept its own line breaks */

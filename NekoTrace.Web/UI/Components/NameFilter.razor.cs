@@ -1,6 +1,7 @@
 namespace NekoTrace.Web.UI.Components;
 
 using Microsoft.AspNetCore.Components;
+using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 
 /// <summary>
@@ -52,7 +53,7 @@ public sealed partial class NameFilter
 
         return this.Navigation.GetUriWithQueryParameter(
             parameter,
-            newNames.IsEmpty ? null : string.Join('|', newNames)
+            newNames.IsEmpty ? null : NameList.Format(newNames)
         );
     }
 
@@ -61,7 +62,7 @@ public sealed partial class NameFilter
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 [this.IgnoredNamesParameter] = null,
-                [this.ExclusiveNamesParameter] = name,
+                [this.ExclusiveNamesParameter] = NameList.Format([name]),
             }
         );
 }

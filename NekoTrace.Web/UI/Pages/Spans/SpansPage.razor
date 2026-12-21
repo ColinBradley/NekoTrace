@@ -1,4 +1,5 @@
 ﻿@page "/spans"
+@inherits LiveComponentBase
 
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using NekoTrace.Web.Repositories.Traces
@@ -48,8 +49,8 @@
 		{
 			<a href="@filter.ClearHref"
 			   class="button filter-chip"
-			   title="Clear this filter">
-				@filter.Text
+			   title="Clear this filter: @filter.Text">
+				<span class="filter-text">@filter.Text</span>
 				<span aria-hidden="true">×</span>
 			</a>
 		}
@@ -91,7 +92,7 @@
 								IgnoredNamesParameter="@nameof(this.IgnoredSpanNames)"
 								IgnoredNames="@this.IgnoredSpanNamesSet"
 								ExclusiveNamesParameter="@nameof(this.ExclusiveSpanNames)"
-								ExclusiveNames="@(this.ExclusiveSpanNames is null ? null : this.ExclusiveSpanNamesSet)" />
+								ExclusiveNames="@(this.ExclusiveSpanNamesSet.IsEmpty ? null : this.ExclusiveSpanNamesSet)" />
 				</ColumnOptions>
 
 				<ChildContent>

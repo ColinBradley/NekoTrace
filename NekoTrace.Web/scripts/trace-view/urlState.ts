@@ -44,10 +44,17 @@ export function readOptionsFromUrl(): TraceViewOptions {
     };
 }
 
+/**
+ * Reads a list of values separated by "|".
+ * A "|" or "\" inside a value has a "\" before it. NameList.cs reads and writes the same format.
+ */
 export function splitFilterValue(value: string | null | undefined): string[] {
-    return value === null || value === undefined || value === ""
-        ? []
-        : value.split("|").filter(v => v.length > 0);
+    return (value?.match(/(?:\\[|\\]|[^|])+/g) ?? [])
+        .map(v => v.replace(/\\([|\\])/g, "$1"));
+}
+
+function joinFilterValues(values: readonly string[]): string {
+    return values.map(v => v.replace(/[|\\]/g, "\\$&")).join("|");
 }
 
 /**
@@ -80,7 +87,7 @@ export function buildUrlWithAddedFilterValue(name: string, added: string): strin
         values.push(added);
     }
 
-    return buildUrlWithParameter(name, values.join("|"));
+    return buildUrlWithParameter(name, joinFilterValues(values));
 }
 
 /*

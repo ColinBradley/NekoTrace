@@ -1,6 +1,7 @@
 namespace NekoTrace.Web.Repositories.Traces;
 
 using Microsoft.AspNetCore.WebUtilities;
+using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 using System.Globalization;
 
@@ -92,7 +93,7 @@ public sealed record TraceFilter
                     span.Attributes.TryGetValue(filterPair.Key, out var spanAttributeValue)
                     && string.Equals(
                         filterPair.Value,
-                        spanAttributeValue?.ToString(),
+                        Convert.ToString(spanAttributeValue, CultureInfo.InvariantCulture),
                         StringComparison.OrdinalIgnoreCase
                     )
                 )
@@ -207,8 +208,7 @@ public sealed record TraceFilter
             {
                 filter = filter with
                 {
-                    IgnoredTraceNames = names.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                        .ToImmutableHashSet(StringComparer.Ordinal)
+                    IgnoredTraceNames = NameList.Parse(names)
                 };
             }
         }
@@ -220,8 +220,7 @@ public sealed record TraceFilter
             {
                 filter = filter with
                 {
-                    ExclusiveTraceNames = names.Split('|', StringSplitOptions.RemoveEmptyEntries)
-                        .ToImmutableHashSet(StringComparer.Ordinal)
+                    ExclusiveTraceNames = NameList.Parse(names)
                 };
             }
         }

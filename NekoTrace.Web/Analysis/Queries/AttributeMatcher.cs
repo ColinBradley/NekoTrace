@@ -2,12 +2,13 @@ namespace NekoTrace.Web.Analysis.Queries;
 
 using NekoTrace.Web.Repositories.Traces;
 using System.Collections.Immutable;
+using System.Globalization;
 
 /// <summary>
 /// A set of <c>key=value</c> attribute pairs matched against a span.
 /// The syntax is <c>key=value;key=value</c>, the same as <c>TraceFilter.SpanAttributeFilter</c>.
 /// A span matches when <em>any</em> pair matches.
-/// Values are compared case insensitively.
+/// Values are compared case insensitively, with numbers written as in the invariant culture.
 /// </summary>
 /// <remarks>
 /// Keep the syntax in step with <c>TraceFilter.SpanAttributeFilter</c>,
@@ -46,6 +47,10 @@ internal sealed record AttributeMatcher
         !this.IsEmpty
         && this.Pairs.Any(pair =>
             span.Attributes.TryGetValue(pair.Key, out var value)
-            && string.Equals(pair.Value, value?.ToString(), StringComparison.OrdinalIgnoreCase)
+            && string.Equals(
+                pair.Value,
+                Convert.ToString(value, CultureInfo.InvariantCulture),
+                StringComparison.OrdinalIgnoreCase
+            )
         );
 }

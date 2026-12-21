@@ -1502,17 +1502,28 @@ export class TraceRenderer {
 
     private updateSpanColors() {
         const groupsByValue = new Map<unknown, SpanColorGroup>();
+        let otherGroup: SpanColorGroup | undefined;
 
         for (const span of this.spans) {
             const value = span.attributes[this.spanColorSelector];
             let group = groupsByValue.get(value);
 
             if (group === undefined) {
-                group = {
-                    value,
-                    color: this.spanBackgroundColors[groupsByValue.size] ?? this.spanOtherColor,
-                    spanCount: 0,
-                };
+                const color = this.spanBackgroundColors[groupsByValue.size];
+
+                if (color !== undefined) {
+                    group = { value, color, spanCount: 0 };
+                } else {
+                    otherGroup ??= {
+                        value: undefined,
+                        color: this.spanOtherColor,
+                        spanCount: 0,
+                        otherValueCount: 0,
+                    };
+                    otherGroup.otherValueCount!++;
+                    group = otherGroup;
+                }
+
                 groupsByValue.set(value, group);
             }
 
@@ -1520,7 +1531,7 @@ export class TraceRenderer {
             span.color = group.color;
         }
 
-        this.spanColorGroupsChangedCallback?.([...groupsByValue.values()]);
+        this.spanColorGroupsChangedCallback?.([...new Set(groupsByValue.values())]);
         this.minimap.invalidateSpans();
     }
 
@@ -1766,15 +1777,18 @@ export class TraceRenderer {
         const magnitude = 10 ** Math.floor(Math.log10(minStepMs));
         const stepMs = magnitude * ([1, 2, 5].find(m => magnitude * m >= minStepMs) ?? 10);
 
+        // Starts one tick early, because the label of a tick just off the canvas can still reach onto it.
+        const firstIndex = Math.max(0, Math.floor(-this.left / msToPixels / stepMs));
         const lastIndex = Math.floor((this.canvasElement.width - this.left) / msToPixels / stepMs);
+
+        // Past the safe integers, adding one to an index can leave it unchanged, so the loop would never end.
+        if (!Number.isSafeInteger(lastIndex)) {
+            return [];
+        }
+
         const times: number[] = [];
 
-        // Starts one tick early, because the label of a tick just off the canvas can still reach onto it.
-        for (
-            let index = Math.max(0, Math.floor(-this.left / msToPixels / stepMs));
-            index <= lastIndex;
-            index++
-        ) {
+        for (let index = firstIndex; index <= lastIndex; index++) {
             times.push(index * stepMs);
         }
 

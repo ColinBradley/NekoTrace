@@ -392,6 +392,11 @@ td {
 	border-color: transparent;
 }
 
+	.filter-text {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
 .item-count {
 	margin-inline-start: auto;
 	padding-inline: .5em;

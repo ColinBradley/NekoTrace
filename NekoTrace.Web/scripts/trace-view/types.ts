@@ -60,6 +60,12 @@ export interface SpanColorGroup {
 
     readonly color: string;
     spanCount: number;
+
+    /**
+     * How many values the group stands for.
+     * Only set on the group for the values that are left once every colour is taken.
+     */
+    otherValueCount?: number;
 }
 
 export interface TraceViewData {

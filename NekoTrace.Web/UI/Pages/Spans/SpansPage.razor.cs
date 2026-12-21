@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
+using NekoTrace.Web.Analysis.Queries;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Utilities;
 
@@ -15,7 +16,7 @@ public sealed partial class SpansPage : IDisposable
     private ImmutableHashSet<string> mExclusiveSpanNamesSet = [];
     private string? mExclusiveSpanNamesRaw;
 
-    private ImmutableArray<KeyValuePair<string, string>> mSpanAttributeFilter = [];
+    private AttributeMatcher mSpanAttributeFilter = AttributeMatcher.Empty;
     private string? mSpanAttributeFilterRaw;
 
     private bool mHasPendingRefresh;
@@ -59,7 +60,7 @@ public sealed partial class SpansPage : IDisposable
                 )
             )
             {
-                mIgnoredSpanNamesSet = [.. this.IgnoredSpanNames?.Split('|') ?? []];
+                mIgnoredSpanNamesSet = NameList.Parse(this.IgnoredSpanNames);
                 mIgnoredSpanNamesRaw = this.IgnoredSpanNames;
             }
 
@@ -79,7 +80,7 @@ public sealed partial class SpansPage : IDisposable
                 )
             )
             {
-                mExclusiveSpanNamesSet = [.. this.ExclusiveSpanNames?.Split('|') ?? []];
+                mExclusiveSpanNamesSet = NameList.Parse(this.ExclusiveSpanNames);
                 mExclusiveSpanNamesRaw = this.ExclusiveSpanNames;
             }
 
@@ -124,7 +125,7 @@ public sealed partial class SpansPage : IDisposable
     {
         get
         {
-            if (!string.IsNullOrEmpty(this.ExclusiveSpanNames))
+            if (this.ExclusiveSpanNamesSet.Count > 0)
             {
                 yield return (
                     this.ExclusiveSpanNamesSet.Count is 1
@@ -133,7 +134,7 @@ public sealed partial class SpansPage : IDisposable
                     this.GetUriWithout(nameof(this.ExclusiveSpanNames))
                 );
             }
-            else if (!string.IsNullOrEmpty(this.IgnoredSpanNames))
+            else if (this.IgnoredSpanNamesSet.Count > 0)
             {
                 yield return (
                     this.IgnoredSpanNamesSet.Count is 1
@@ -151,7 +152,7 @@ public sealed partial class SpansPage : IDisposable
             if (this.DurationMinimum is double durationMinimum)
             {
                 yield return (
-                    $"Average ≥ {Durations.Format(TimeSpan.FromSeconds(durationMinimum))}",
+                    $"Average ≥ {Durations.FormatSeconds(durationMinimum)}",
                     this.GetUriWithout(nameof(this.DurationMinimum))
                 );
             }
@@ -159,31 +160,20 @@ public sealed partial class SpansPage : IDisposable
             if (this.DurationMaximum is double durationMaximum)
             {
                 yield return (
-                    $"Average ≤ {Durations.Format(TimeSpan.FromSeconds(durationMaximum))}",
+                    $"Average ≤ {Durations.FormatSeconds(durationMaximum)}",
                     this.GetUriWithout(nameof(this.DurationMaximum))
                 );
             }
         }
     }
 
-    /// <summary>
-    /// The attribute filter's key and value pairs.
-    /// Empty when there is no filter.
-    /// </summary>
-    private ImmutableArray<KeyValuePair<string, string>> ParsedSpanAttributeFilter
+    private AttributeMatcher ParsedSpanAttributeFilter
     {
         get
         {
             if (!string.Equals(this.SpanAttributeFilter, mSpanAttributeFilterRaw, StringComparison.Ordinal))
             {
-                mSpanAttributeFilter =
-                [
-                    .. (this.SpanAttributeFilter ?? string.Empty)
-                        .Split(';', StringSplitOptions.RemoveEmptyEntries)
-                        .Select(pair => pair.Split('=', 2))
-                        .Where(parts => parts.Length is 2 && !string.IsNullOrWhiteSpace(parts[0]))
-                        .Select(parts => KeyValuePair.Create(parts[0].Trim(), parts[1].Trim())),
-                ];
+                mSpanAttributeFilter = AttributeMatcher.Parse(this.SpanAttributeFilter);
                 mSpanAttributeFilterRaw = this.SpanAttributeFilter;
             }
 
@@ -203,17 +193,14 @@ public sealed partial class SpansPage : IDisposable
             .Where(s => (this.DurationMinimum ?? 0) <= s.AverageDuration.TotalSeconds)
             .Where(s => (this.DurationMaximum ?? double.MaxValue) >= s.AverageDuration.TotalSeconds)
             .Where(s => this.HasError == null || this.HasError.Value == (s.ErrorSpans.Count > 0))
+            .Where(s => !this.IgnoredSpanNamesSet.Contains(s.Name))
             .Where(s =>
-                this.IgnoredSpanNames == null
-                || !this.IgnoredSpanNamesSet.Contains(s.Name)
-            )
-            .Where(s =>
-                this.ExclusiveSpanNames == null
+                this.ExclusiveSpanNamesSet.IsEmpty
                 || this.ExclusiveSpanNamesSet.Contains(s.Name)
             )
             .Where(s =>
-                this.ParsedSpanAttributeFilter.Length == 0
-                || s.Spans.Any(this.SpanPassesAttributeFilter)
+                this.ParsedSpanAttributeFilter.IsEmpty
+                || s.Spans.Any(this.ParsedSpanAttributeFilter.Matches)
             );
 
     protected override void OnInitialized()
@@ -227,11 +214,11 @@ public sealed partial class SpansPage : IDisposable
     {
         if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
         {
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
 
             await Task.Delay(500);
 
-            await this.InvokeAsync(this.StateHasChanged);
+            await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);
         }
     }
@@ -303,12 +290,6 @@ public sealed partial class SpansPage : IDisposable
             replace: true
         );
     }
-
-    private bool SpanPassesAttributeFilter(SpanData span) =>
-        this.ParsedSpanAttributeFilter.Any(pair =>
-            span.Attributes.TryGetValue(pair.Key, out var value)
-            && string.Equals(pair.Value, value?.ToString(), StringComparison.OrdinalIgnoreCase)
-        );
 
     private string GetUriWithout(string queryParameterName) =>
         this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);

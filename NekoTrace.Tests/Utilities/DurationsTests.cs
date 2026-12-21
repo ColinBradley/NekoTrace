@@ -20,6 +20,14 @@ public sealed class DurationsTests
     public void Format_UsesTheViewersCulture() =>
         Assert.Equal("122,5ms", FormatIn(new CultureInfo("de-DE"), 122.508));
 
+    [Theory]
+    [InlineData(0.3)]
+    [InlineData(1e12)]
+    [InlineData(double.MaxValue)]
+    [InlineData(double.NaN)]
+    public void FormatSeconds_TakesAnyNumber(double seconds) =>
+        Assert.NotEmpty(Durations.FormatSeconds(seconds));
+
     private static string FormatIn(CultureInfo culture, double milliseconds)
     {
         var previousCulture = CultureInfo.CurrentCulture;

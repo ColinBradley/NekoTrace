@@ -1,4 +1,5 @@
 ﻿@page "/spans/{SpanName}"
+@inherits LiveComponentBase
 
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using NekoTrace.Web.Repositories.Traces
@@ -71,8 +72,8 @@
         {
             <a href="@filter.ClearHref"
                class="button filter-chip"
-               title="Clear this filter">
-                @filter.Text
+               title="Clear this filter: @filter.Text">
+                <span class="filter-text">@filter.Text</span>
                 <span aria-hidden="true">×</span>
             </a>
         }
@@ -149,7 +150,7 @@
                         var trace = this.TracesRepo.TryGetTrace(context.TraceId);
                     }
                     <a href="@this.Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>([new(nameof(this.TraceId), context.TraceId), new(TraceViewComponent.SELECTED_SPAN_ID_PARAMETER, context.Id)]))"
-                       class="row-link @(string.Equals(context.Id, this.SelectedSpanId, StringComparison.Ordinal) ? "active" : null)"
+                       class="row-link @(this.IsOpen(context) ? "active" : null)"
                        title="@(trace?.RootSpan?.Name ?? context.TraceId)">
                         @(trace?.RootSpan?.Name ?? context.TraceId)
                     </a>
