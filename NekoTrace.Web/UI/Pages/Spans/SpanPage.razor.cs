@@ -181,9 +181,6 @@ public sealed partial class SpanPage : IDisposable
         }
     }
 
-    private string GetUriWithout(string queryParameterName) =>
-        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
-
     private ImmutableList<SpanData> Spans =>
         this.TracesRepo.SpanRepositoriesByName.TryGetValue(this.SpanName, out var spanRepository)
             ? spanRepository.Spans
@@ -354,6 +351,9 @@ public sealed partial class SpanPage : IDisposable
 
     private bool SpanPassesFilter(SpanData span) =>
         this.ParsedSpanAttributeFilter.IsEmpty || this.ParsedSpanAttributeFilter.Matches(span);
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

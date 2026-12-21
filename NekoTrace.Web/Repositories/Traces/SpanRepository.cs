@@ -59,36 +59,6 @@ public sealed class SpanRepository : IDisposable
     /// </summary>
     internal ImmutableArray<string> LibraryNames => this.GetSummary().LibraryNames;
 
-    /// <summary>
-    /// Gets the values that are worked out from all of the spans.
-    /// </summary>
-    private SpansSummary GetSummary()
-    {
-        // The summary is kept until the spans change,
-        // because the list of span names can be sorted by these values on every render.
-        var spans = this.Spans;
-        var summary = mSummary;
-
-        if (summary is null || !ReferenceEquals(summary.Spans, spans))
-        {
-            // Two readers can both get here and do the same work, which is harmless.
-            mSummary = summary = new SpansSummary(
-                spans,
-                DurationStatistics.From([.. spans.Select(s => s.Duration.TotalMilliseconds)]),
-                [
-                    .. spans
-                        .Select(s => s.TryGetAttributeValue("otel.library.name") as string)
-                        .OfType<string>()
-                        .Where(n => n.Length > 0)
-                        .Distinct(StringComparer.Ordinal)
-                        .Order(StringComparer.Ordinal),
-                ]
-            );
-        }
-
-        return summary;
-    }
-
     internal void AddSpan(SpanData span)
     {
         using var writeLock = mLock.Write();
@@ -136,9 +106,44 @@ public sealed class SpanRepository : IDisposable
         mLock.Dispose();
     }
 
-    private sealed record SpansSummary(
-        ImmutableList<SpanData> Spans,
-        DurationStatistics Durations,
-        ImmutableArray<string> LibraryNames
-    );
+    /// <summary>
+    /// Gets the values that are worked out from all of the spans.
+    /// </summary>
+    private SpansSummary GetSummary()
+    {
+        // The summary is kept until the spans change,
+        // because the list of span names can be sorted by these values on every render.
+        var spans = this.Spans;
+        var summary = mSummary;
+
+        if (summary is null || !ReferenceEquals(summary.Spans, spans))
+        {
+            // Two readers can both get here and do the same work, which is harmless.
+            mSummary = summary = new SpansSummary()
+            {
+                Spans = spans,
+                Durations = DurationStatistics.From([.. spans.Select(s => s.Duration.TotalMilliseconds)]),
+                LibraryNames =
+                [
+                    .. spans
+                        .Select(s => s.TryGetAttributeValue("otel.library.name") as string)
+                        .OfType<string>()
+                        .Where(n => n.Length > 0)
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal),
+                ],
+            };
+        }
+
+        return summary;
+    }
+
+    private sealed record SpansSummary
+    {
+        public required ImmutableList<SpanData> Spans { get; init; }
+
+        public required DurationStatistics Durations { get; init; }
+
+        public required ImmutableArray<string> LibraryNames { get; init; }
+    }
 }

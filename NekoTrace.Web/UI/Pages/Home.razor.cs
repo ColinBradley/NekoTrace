@@ -198,9 +198,6 @@ public sealed partial class Home : IDisposable
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order();
 
-    private string GetUriWithout(string queryParameterName) =>
-        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
-
     protected override void OnInitialized()
     {
         base.OnInitialized();
@@ -350,6 +347,9 @@ public sealed partial class Home : IDisposable
             replace: true
         );
     }
+
+    private string GetUriWithout(string queryParameterName) =>
+        this.Navigation.GetUriWithQueryParameter(queryParameterName, (string?)null);
 
     public void Dispose()
     {

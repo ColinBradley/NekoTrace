@@ -117,69 +117,6 @@ public sealed partial class MetricsPage : IDisposable
     private string MetricsGridStyle =>
         $"grid-template-columns: max-content max-content {(this.ShowScopeName is true ? "max-content " : "")}{(this.ShowResource is true ? "max-content " : "")}minmax(15ch, 1fr);";
 
-    private static string? GetServiceName(MetricItemBase metric) =>
-        metric.Resource.Attributes.GetValueOrDefault("service.name");
-
-    /// <summary>
-    /// Gets the latest bucket counts of each of a metric's histograms.
-    /// Every series has the same buckets in the same order, because the chart matches them up by position.
-    /// Buckets that are empty in every histogram are left out.
-    /// </summary>
-    private static IEnumerable<(string Name, HistogramItem[] Items)> GetHistogramSeries(MetricHistograms metric)
-    {
-        (string Name, HistogramItem[] Items)[] series =
-        [
-            .. metric.Histograms
-                .OrderBy(h => h.Key, StringComparer.Ordinal)
-                .Select(h => (h.Key is "" ? metric.Name : h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
-        ];
-
-        HistogramItem[] usedBuckets =
-        [
-            .. series
-                .SelectMany(s => s.Items)
-                .Where(i => i.Count > 0)
-                .DistinctBy(i => i.Label, StringComparer.Ordinal)
-                .OrderBy(i => i.UpperBound)
-                .ThenBy(i => i.LowerBound),
-        ];
-
-        return series.Select(
-            s =>
-            {
-                var countsByLabel = s.Items.ToDictionary(i => i.Label, i => i.Count, StringComparer.Ordinal);
-
-                return (
-                    s.Name,
-                    usedBuckets
-                        .Select(b => b with { Count = countsByLabel.GetValueOrDefault(b.Label) })
-                        .ToArray()
-                );
-            }
-        );
-    }
-
-    private static HistogramItem[] GetHistogramItems(HistogramDataPoint histogram)
-    {
-        var bounds = histogram.ExplicitBounds;
-
-        // There is one more bucket than there are bounds. The last one counts everything above the last bound.
-        return
-        [
-            .. histogram.BucketCounts.Select(
-                (count, index) =>
-                    new HistogramItem(
-                        count,
-                        index < bounds.Count
-                            ? $"≤ {bounds[index]}"
-                            : bounds.Count > 0 ? $"> {bounds[^1]}" : "All",
-                        index is 0 ? double.NegativeInfinity : bounds[index - 1],
-                        index < bounds.Count ? bounds[index] : double.PositiveInfinity
-                    )
-            ),
-        ];
-    }
-
     protected override void OnInitialized()
     {
         base.OnInitialized();
@@ -269,6 +206,71 @@ public sealed partial class MetricsPage : IDisposable
             replace: true
         );
 
+    private static string? GetServiceName(MetricItemBase metric) =>
+        metric.Resource.Attributes.GetValueOrDefault("service.name");
+
+    /// <summary>
+    /// Gets the latest bucket counts of each of a metric's histograms.
+    /// Every series has the same buckets in the same order, because the chart matches them up by position.
+    /// Buckets that are empty in every histogram are left out.
+    /// </summary>
+    private static IEnumerable<(string Name, HistogramItem[] Items)> GetHistogramSeries(MetricHistograms metric)
+    {
+        (string Name, HistogramItem[] Items)[] series =
+        [
+            .. metric.Histograms
+                .OrderBy(h => h.Key, StringComparer.Ordinal)
+                .Select(h => (h.Key is "" ? metric.Name : h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
+        ];
+
+        HistogramItem[] usedBuckets =
+        [
+            .. series
+                .SelectMany(s => s.Items)
+                .Where(i => i.Count > 0)
+                .DistinctBy(i => i.Label, StringComparer.Ordinal)
+                .OrderBy(i => i.UpperBound)
+                .ThenBy(i => i.LowerBound),
+        ];
+
+        return series.Select(
+            s =>
+            {
+                var countsByLabel = s.Items.ToDictionary(i => i.Label, i => i.Count, StringComparer.Ordinal);
+
+                return (
+                    s.Name,
+                    usedBuckets
+                        .Select(b => b with { Count = countsByLabel.GetValueOrDefault(b.Label) })
+                        .ToArray()
+                );
+            }
+        );
+    }
+
+    private static HistogramItem[] GetHistogramItems(HistogramDataPoint histogram)
+    {
+        var bounds = histogram.ExplicitBounds;
+
+        // There is one more bucket than there are bounds. The last one counts everything above the last bound.
+        return
+        [
+            .. histogram.BucketCounts.Select(
+                (count, index) =>
+                    new HistogramItem()
+                    {
+                        Count = count,
+                        Label =
+                            index < bounds.Count
+                                ? $"≤ {bounds[index]}"
+                                : bounds.Count > 0 ? $"> {bounds[^1]}" : "All",
+                        LowerBound = index is 0 ? double.NegativeInfinity : bounds[index - 1],
+                        UpperBound = index < bounds.Count ? bounds[index] : double.PositiveInfinity,
+                    }
+            ),
+        ];
+    }
+
     public void Dispose()
     {
         this.BrowserTheme.Changed -= this.BrowserTheme_Changed;
@@ -276,5 +278,14 @@ public sealed partial class MetricsPage : IDisposable
         mPreviouslySelectedMetric?.Updated -= this.Refresh;
     }
 
-    private sealed record HistogramItem(ulong Count, string Label, double LowerBound, double UpperBound);
+    private sealed record HistogramItem
+    {
+        public required ulong Count { get; init; }
+
+        public required string Label { get; init; }
+
+        public required double LowerBound { get; init; }
+
+        public required double UpperBound { get; init; }
+    }
 }
