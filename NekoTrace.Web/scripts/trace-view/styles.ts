@@ -272,7 +272,7 @@ neko-trace-view .legend {
         text-align: end;
     }
 
-neko-trace-view .events {
+neko-trace-view :is(.events, .links) {
     display: flex;
     flex-direction: column;
     gap: .5em;

@@ -6,6 +6,16 @@ export interface SpanEvent {
     readonly attributes: Record<string, AttributeValue>;
 }
 
+export interface SpanLink {
+    /** The id of the linked span's trace. Null when the id wasn't recorded. */
+    readonly traceId: string | null;
+
+    /** The id of the linked span. Null when the id wasn't recorded. */
+    readonly spanId: string | null;
+
+    readonly attributes: Record<string, AttributeValue>;
+}
+
 export interface SpanData {
     readonly id: string;
     readonly parentSpanId?: string;
@@ -17,6 +27,9 @@ export interface SpanData {
     readonly statusCode: StatusCode;
     readonly statusMessage?: string;
     readonly events: SpanEvent[];
+
+    /** Undefined when the host doesn't supply links. */
+    readonly links?: SpanLink[];
 }
 
 export interface SpanItem extends SpanData {

@@ -131,6 +131,7 @@ public sealed partial class TraceViewComponent : IDisposable
                         StatusCode = s.StatusCode,
                         StatusMessage = s.StatusMessage,
                         Events = s.Events,
+                        Links = s.Links,
                     }
                 ),
                 MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(trace),

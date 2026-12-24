@@ -8,6 +8,7 @@ import {
     type AttributeValue,
     type SpanColorGroup,
     type SpanItem,
+    type SpanLink,
 } from "./types.ts";
 import { buildUrlWithAddedFilterValue, queryOptionNames, writeUrlParameter } from "./urlState.ts";
 
@@ -32,8 +33,14 @@ export interface SpanDetailsSettings {
     /** The attribute that spans are coloured by, which is the heading of the legend. */
     readonly spanColorSelector: string;
 
-    /** Where a span name links to, with {name} standing in for it. Nothing links when it is unset. */
+    /** The URL of a span name's page, with {name} standing in for the span name. Span names are plain text when the template is unset. */
     readonly spanNameHrefTemplate?: string;
+
+    /**
+     * The URL of a linked span, with {traceId} and {spanId} standing in for the linked span's ids.
+     * The ids of linked spans are plain text when the template is unset.
+     */
+    readonly spanLinkHrefTemplate?: string;
 
     /** The longest each span name has taken anywhere, which is what the performance figure is a share of. */
     readonly maxSpanDurationMsByName?: Record<string, number>;
@@ -136,6 +143,17 @@ export class SpanDetailsComponent {
             events.append(...span.events.map(e => this.createEventList(e)));
 
             this.root.append(heading, events);
+        }
+
+        if (span.links !== undefined && span.links.length > 0) {
+            const heading = document.createElement("h2");
+            heading.textContent = "Links";
+
+            const links = document.createElement("div");
+            links.className = "links";
+            links.append(...span.links.map(l => this.createSpanLinkList(l)));
+
+            this.root.append(heading, links);
         }
     }
 
@@ -259,6 +277,39 @@ export class SpanDetailsComponent {
 
         // Deliberately not sorted: an event's attributes read best in the order the exporter wrote them.
         for (const [name, value] of Object.entries(spanEvent.attributes)) {
+            if (this.settings.hiddenAttributeNames.has(name)) {
+                continue;
+            }
+
+            list.append(...this.createAttributeRow(name, value));
+        }
+
+        return list;
+    }
+
+    private createSpanLinkList(spanLink: SpanLink): HTMLElement {
+        const list = document.createElement("dl");
+        list.className = "link span-info";
+
+        const { traceId, spanId } = spanLink;
+
+        const href = traceId === null || spanId === null
+            ? undefined
+            : this.settings.spanLinkHrefTemplate
+                ?.replace("{traceId}", encodeURIComponent(traceId))
+                .replace("{spanId}", encodeURIComponent(spanId));
+
+        list.append(
+            ...createRow("Trace", "trace-id", traceId ?? "(not recorded)"),
+            ...createRow(
+                "Span",
+                "span-id",
+                spanId ?? "(not recorded)",
+                spanId === null || href === undefined ? undefined : createLink(spanId, href)
+            )
+        );
+
+        for (const [name, value] of Object.entries(spanLink.attributes)) {
             if (this.settings.hiddenAttributeNames.has(name)) {
                 continue;
             }
