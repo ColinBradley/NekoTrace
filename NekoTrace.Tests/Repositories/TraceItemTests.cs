@@ -1,6 +1,7 @@
 namespace NekoTrace.Tests.Repositories;
 
 using NekoTrace.Tests.TestData;
+using NekoTrace.Web.Utilities;
 using System.Globalization;
 using Xunit;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
@@ -143,6 +144,34 @@ public sealed class TraceItemTests
         Assert.Equal(trace.Spans.Length, trace.SpansById.Count);
         // A span is immutable once exported, so the copy already held wins.
         Assert.Equal("original", trace.Spans[0].Name);
+    }
+
+    // The open trace page compares these arrays to tell whether the trace has gained spans.
+
+    [Fact]
+    public void Spans_IsANewArray_WhenTheTraceGainsASpan()
+    {
+        using var repository = Fake.TracesRepository();
+        var trace = repository.GetOrAddTrace(Otlp.TRACE_ID);
+
+        trace.AddSpan(Fake.Span(id: Otlp.ROOT_SPAN_ID));
+        var before = trace.Spans;
+        trace.AddSpan(Fake.Span(id: Otlp.CHILD_SPAN_ID, parentSpanId: Otlp.ROOT_SPAN_ID));
+
+        Assert.False(ImmutableArrays.IsSameArray(before, trace.Spans));
+    }
+
+    [Fact]
+    public void Spans_IsTheSameArray_WhenOnlyARepeatArrives()
+    {
+        using var repository = Fake.TracesRepository();
+        var trace = repository.GetOrAddTrace(Otlp.TRACE_ID);
+
+        trace.AddSpan(Fake.Span(id: Otlp.ROOT_SPAN_ID));
+        var before = trace.Spans;
+        trace.AddSpan(Fake.Span(id: Otlp.ROOT_SPAN_ID));
+
+        Assert.True(ImmutableArrays.IsSameArray(before, trace.Spans));
     }
 
     [Fact]
