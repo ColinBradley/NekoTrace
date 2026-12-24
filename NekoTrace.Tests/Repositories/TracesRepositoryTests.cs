@@ -2,6 +2,7 @@ namespace NekoTrace.Tests.Repositories;
 
 using NekoTrace.Tests.TestData;
 using Xunit;
+using static OpenTelemetry.Proto.Trace.V1.Span.Types;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 
 public sealed class TracesRepositoryTests
@@ -59,6 +60,36 @@ public sealed class TracesRepositoryTests
 
         Assert.Null(trace.Spans[0].ParentSpanId);
         Assert.NotNull(trace.RootSpan);
+    }
+
+    [Fact]
+    public void ProcessTraces_KeepsTheIdsAndAttributesOfEachLink()
+    {
+        using var repository = Fake.TracesRepository();
+
+        var span = Otlp.Span();
+        span.Links.Add(
+            new Link()
+            {
+                TraceId = Otlp.Bytes(Otlp.OTHER_TRACE_ID),
+                SpanId = Otlp.Bytes(Otlp.CHILD_SPAN_ID),
+                Attributes = { Otlp.Attribute("link.kind", "request") },
+            }
+        );
+        span.Links.Add(new Link());
+
+        repository.ProcessTraces(Otlp.Request(span));
+
+        var links = Assert.Single(Assert.Single(repository.Traces).Spans).Links;
+
+        Assert.Equal(2, links.Length);
+        Assert.Equal(Otlp.OTHER_TRACE_ID, links[0].TraceId);
+        Assert.Equal(Otlp.CHILD_SPAN_ID, links[0].SpanId);
+        Assert.Equal("request", links[0].Attributes["link.kind"]);
+
+        Assert.Null(links[1].TraceId);
+        Assert.Null(links[1].SpanId);
+        Assert.Empty(links[1].Attributes);
     }
 
     [Fact]

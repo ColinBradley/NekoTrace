@@ -35,7 +35,7 @@ public sealed record SpanData
 
     public required ImmutableArray<SpanEvent> Events { get; init; }
 
-    public required ImmutableArray<Dictionary<string, object?>> Links { get; init; }
+    public required ImmutableArray<SpanLink> Links { get; init; }
 
     public TimeSpan Duration => this.EndTime - this.StartTime;
 

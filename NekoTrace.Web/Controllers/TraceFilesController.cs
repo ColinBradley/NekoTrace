@@ -117,10 +117,11 @@ public sealed class TraceFilesController : ControllerBase
                 );
             }
 
-            // LEGACY_VERSION files carry base64 ids throughout, so every id in the file is normalised, not just
-            // the trace's own — converting only the trace id would leave the spans pointing at a key that no
-            // longer matches. Run unconditionally rather than gated on the version: it is idempotent for ids
-            // that are already hex, so it also repairs a hand-edited or mislabelled file.
+            // LEGACY_VERSION files carry base64 ids throughout, so the ids of the trace and of every span are normalised.
+            // Converting only the trace id would leave the spans pointing at a key that no longer matches.
+            // Link ids are left as they are, because LEGACY_VERSION files don't have any.
+            // This runs whatever the version, because ids that are already hex don't change.
+            // It therefore also repairs a hand-edited or mislabelled file.
             var trace = mTraces.GetOrAddTrace(
                 TraceIds.NormalizeToHex(uploadedTrace.Id, TraceIds.TRACE_ID_BYTE_LENGTH)
             );

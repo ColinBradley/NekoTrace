@@ -13,18 +13,24 @@ public sealed record TraceSerializableData
     public static JsonSerializerOptions SerializerOptions { get; } =
         new(JsonSerializerDefaults.General)
         {
-            Converters = { new AttributeValueJsonConverter() },
+            Converters = { new AttributeValueJsonConverter(), new SpanLinkJsonConverter() },
         };
 
     // Written before the format carried a version. Base64 ids throughout, and old enough that some files
     // predate SpanData.TraceId existing at all, which makes them unreadable.
     public const int LEGACY_VERSION = 0;
 
-    // Lowercase hex ids.
-    public const int CURRENT_VERSION = 1;
+    // Lowercase hex ids. Each link is an object of its attributes, without the ids of the span it links to.
+    public const int HEX_IDS_VERSION = 1;
+
+    // Each link is an object with the linked span's TraceId and SpanId, and the link's own Attributes.
+    public const int LINK_IDS_VERSION = 2;
+
+    public const int CURRENT_VERSION = LINK_IDS_VERSION;
 
     // Deliberately not `required`: legacy files have no version property and must still deserialise.
-    // Bump CURRENT_VERSION whenever the shape changes so readers don't have to guess from the data.
+    // Whenever the shape changes, add a version and point CURRENT_VERSION at it,
+    // so that an older build rejects the file instead of misreading it.
     public int Version { get; init; } = LEGACY_VERSION;
 
     public required string Id { get; init; }

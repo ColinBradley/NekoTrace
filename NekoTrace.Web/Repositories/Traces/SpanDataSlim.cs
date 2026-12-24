@@ -25,4 +25,6 @@ public sealed record SpanDataSlim
     public required string? StatusMessage { get; init; }
 
     public required ImmutableArray<SpanEvent> Events { get; init; }
+
+    public required ImmutableArray<SpanLink> Links { get; init; }
 }

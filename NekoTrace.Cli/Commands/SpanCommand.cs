@@ -27,7 +27,8 @@ internal static class SpanCommand
         var command = new Command(
             "span",
             "One span with everything on it — all attributes, all events including exception type, message "
-            + "and stack, its chain of ancestors and its immediate children. Times are UTC. This is where a "
+            + "and stack, all links with the trace id and span id each one points to, its chain of ancestors "
+            + "and its immediate children. Times are UTC. This is where a "
             + "span id read out of `summary`, `tree` or `search` gets cashed in. No flat form: it is one "
             + "span in full, which is the opposite of one line per span."
         );

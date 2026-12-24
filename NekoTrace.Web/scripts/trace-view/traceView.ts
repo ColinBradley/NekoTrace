@@ -1140,20 +1140,16 @@ export class TraceRenderer {
     }
 
     /**
-     * Selects the span with the given id, or clears the selection when there is no id.
+     * Selects the span with the given id, or clears the selection when no span has that id.
      * The id comes from the host, so this doesn't call the selected span callback.
-     * The id can arrive before the spans do, so it is kept and applied again when they arrive.
+     * The id can arrive before its span does, so it is kept and applied again whenever spans arrive.
      */
     private applySelectedSpanId(spanId?: string) {
         this.pendingSelectedSpanId = spanId;
 
-        if (spanId === this.selectedSpan?.id) {
-            return;
-        }
-
         const span = spanId === undefined ? undefined : this.spansById.get(spanId);
 
-        if (spanId !== undefined && span === undefined) {
+        if (span === this.selectedSpan) {
             return;
         }
 

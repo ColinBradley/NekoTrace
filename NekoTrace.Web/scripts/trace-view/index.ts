@@ -18,6 +18,7 @@ export const DEFAULT_SPAN_COLOR_SELECTOR = "otel.library.name";
 
 const SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME = "data-span-color-selector";
 const SPAN_NAME_HREF_ATTRIBUTE_NAME = "data-span-name-href";
+const SPAN_LINK_HREF_ATTRIBUTE_NAME = "data-span-link-href";
 
 /**
  * The whole viewer as one element: control bar, flame graph and the detail panel.
@@ -25,7 +26,11 @@ const SPAN_NAME_HREF_ATTRIBUTE_NAME = "data-span-name-href";
  */
 export class TraceViewElement extends HTMLElement {
 
-    static observedAttributes = [SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME, SPAN_NAME_HREF_ATTRIBUTE_NAME];
+    static observedAttributes = [
+        SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME,
+        SPAN_NAME_HREF_ATTRIBUTE_NAME,
+        SPAN_LINK_HREF_ATTRIBUTE_NAME,
+    ];
 
     private controlsElement?: HTMLElement;
     private canvasElement?: HTMLCanvasElement;
@@ -157,6 +162,7 @@ export class TraceViewElement extends HTMLElement {
             expandValues: this.options.expandSpanValues,
             spanColorSelector: this.spanColorSelector,
             spanNameHrefTemplate: this.getAttribute(SPAN_NAME_HREF_ATTRIBUTE_NAME) ?? undefined,
+            spanLinkHrefTemplate: this.getAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME) ?? undefined,
             maxSpanDurationMsByName: this.traceData?.maxSpanDurationMsByName,
         };
     }
@@ -167,4 +173,4 @@ if (customElements.get(ELEMENT_NAME) === undefined) {
 }
 
 export { TraceRenderer } from "./traceView.ts";
-export type { AttributeValue, SpanData, SpanEvent, TraceViewData } from "./types.ts";
+export type { AttributeValue, SpanData, SpanEvent, SpanLink, TraceViewData } from "./types.ts";

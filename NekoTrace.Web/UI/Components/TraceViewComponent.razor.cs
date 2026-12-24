@@ -57,18 +57,28 @@ public sealed partial class TraceViewComponent : IDisposable
             ? null
             : this.TracesRepo.TryGetTrace(this.TraceId);
 
-    private string FullViewUri
+    private string FullViewUri =>
+        QueryHelpers.AddQueryString(
+            $"traces/{Uri.EscapeDataString(this.TraceId)}",
+            this.GetCurrentOptions()
+        );
+
+    /// <summary>
+    /// The URL of a linked span, with the current view options.
+    /// The viewer replaces {traceId} and {spanId} with the linked span's ids.
+    /// </summary>
+    private string SpanLinkHrefTemplate
     {
         get
         {
-            var currentOptions = QueryHelpers.ParseQuery(new Uri(this.Navigation.Uri).Query);
-
-            return QueryHelpers.AddQueryString(
-                $"traces/{Uri.EscapeDataString(this.TraceId)}",
-                sTraceViewOptionParameters
-                    .Where(currentOptions.ContainsKey)
-                    .Select(name => new KeyValuePair<string, StringValues>(name, currentOptions[name]))
+            var uri = QueryHelpers.AddQueryString(
+                "/traces/{traceId}",
+                this.GetCurrentOptions().Where(option => option.Key is not SELECTED_SPAN_ID_PARAMETER)
             );
+
+            // Added by hand because AddQueryString would escape the braces.
+            return uri + (uri.Contains('?', StringComparison.Ordinal) ? '&' : '?')
+                + SELECTED_SPAN_ID_PARAMETER + "={spanId}";
         }
     }
 
@@ -131,6 +141,7 @@ public sealed partial class TraceViewComponent : IDisposable
                         StatusCode = s.StatusCode,
                         StatusMessage = s.StatusMessage,
                         Events = s.Events,
+                        Links = s.Links,
                     }
                 ),
                 MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(trace),
@@ -154,8 +165,18 @@ public sealed partial class TraceViewComponent : IDisposable
 
     private void Navigation_LocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        // Ensure FullViewUri is fresh
+        // Ensure FullViewUri and SpanLinkHrefTemplate are fresh
         _ = this.InvokeAsync(this.StateHasChanged);
+    }
+
+    /// <summary>The trace view options in the current URL.</summary>
+    private IEnumerable<KeyValuePair<string, StringValues>> GetCurrentOptions()
+    {
+        var query = QueryHelpers.ParseQuery(new Uri(this.Navigation.Uri).Query);
+
+        return sTraceViewOptionParameters
+            .Where(query.ContainsKey)
+            .Select(name => new KeyValuePair<string, StringValues>(name, query[name]));
     }
 
     private Dictionary<string, double> GetSpanNameMaxDurations(TraceItem trace)

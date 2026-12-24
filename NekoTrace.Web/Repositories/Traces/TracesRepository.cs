@@ -266,7 +266,12 @@ public sealed class TracesRepository : IDisposable
             ],
             Links =
             [
-                .. span.Links.Select(l => ToDictionarySafe(ConvertAttributes(l.Attributes))),
+                .. span.Links.Select(l => new SpanLink()
+                {
+                    TraceId = l.TraceId.IsEmpty ? null : TraceIds.ToHex(l.TraceId),
+                    SpanId = l.SpanId.IsEmpty ? null : TraceIds.ToHex(l.SpanId),
+                    Attributes = ToDictionarySafe(ConvertAttributes(l.Attributes)),
+                }),
             ],
         };
     }

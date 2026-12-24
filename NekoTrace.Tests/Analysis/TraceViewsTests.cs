@@ -348,6 +348,36 @@ public sealed class TraceViewsTests : IDisposable
         mTraces.Dispose();
     }
 
+    [Fact]
+    public void Span_PrintsWhereEachLinkPoints()
+    {
+        var views = this.Views(
+            Fake.Span(id: "a1", name: "Form submit") with
+            {
+                Links =
+                [
+                    new SpanLink()
+                    {
+                        TraceId = Otlp.OTHER_TRACE_ID,
+                        SpanId = Otlp.CHILD_SPAN_ID,
+                        Attributes = new() { ["link.kind"] = "request" },
+                    },
+                    new SpanLink() { TraceId = null, SpanId = null, Attributes = [] },
+                ],
+            }
+        );
+
+        var text = views.Span(Otlp.TRACE_ID, "a1")?.Text;
+
+        Assert.Contains(
+            $"link trace={Otlp.OTHER_TRACE_ID} span={Otlp.CHILD_SPAN_ID}",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("link.kind=request", text, StringComparison.Ordinal);
+        Assert.Contains("link trace=(not recorded) span=(not recorded)", text, StringComparison.Ordinal);
+    }
+
     private TraceViews Views(params SpanData[] spans)
     {
         mTraces.GetOrAddTrace(Otlp.TRACE_ID).AddSpans(spans);
