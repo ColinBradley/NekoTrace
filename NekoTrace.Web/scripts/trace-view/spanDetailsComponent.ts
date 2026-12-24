@@ -138,22 +138,14 @@ export class SpanDetailsComponent {
             const heading = document.createElement("h2");
             heading.textContent = "Events";
 
-            const events = document.createElement("div");
-            events.className = "events";
-            events.append(...span.events.map(e => this.createEventList(e)));
-
-            this.root.append(heading, events);
+            this.root.append(heading, createItemList(span.events.map(e => this.createEventList(e))));
         }
 
         if (span.links !== undefined && span.links.length > 0) {
             const heading = document.createElement("h2");
             heading.textContent = "Links";
 
-            const links = document.createElement("div");
-            links.className = "links";
-            links.append(...span.links.map(l => this.createSpanLinkList(l)));
-
-            this.root.append(heading, links);
+            this.root.append(heading, createItemList(span.links.map(l => this.createSpanLinkList(l))));
         }
     }
 
@@ -350,6 +342,19 @@ export class SpanDetailsComponent {
             maxDurationMs - durationMs < EPOCH_MS_PRECISION ? 1 : durationMs / maxDurationMs
         );
     }
+}
+
+function createItemList(items: readonly HTMLElement[]): HTMLElement {
+    const list = document.createElement("ul");
+    list.className = "items";
+
+    for (const item of items) {
+        const element = document.createElement("li");
+        element.append(item);
+        list.append(element);
+    }
+
+    return list;
 }
 
 function getLegendText(group: SpanColorGroup): string {
