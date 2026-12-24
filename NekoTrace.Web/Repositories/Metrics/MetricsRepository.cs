@@ -5,6 +5,7 @@ using NekoTrace.Web.Configuration;
 using NekoTrace.Web.Utilities;
 using OpenTelemetry.Proto.Collector.Metrics.V1;
 using OpenTelemetry.Proto.Metrics.V1;
+using OpenTelemetry.Proto.Resource.V1;
 using System;
 using System.Collections.Immutable;
 
@@ -145,9 +146,9 @@ public sealed class MetricsRepository : IDisposable
         foreach (var resourceMetric in request.ResourceMetrics)
         {
             var resource = this.GetResource(
-                resourceMetric.Resource.Attributes.Where(
+                (resourceMetric.Resource ?? new Resource()).Attributes.Where(
                     p =>
-                        p.Value.HasStringValue
+                        p.Value?.HasStringValue is true
                         && !p.Key.StartsWith(
                             "telemetry.sdk.",
                             StringComparison.OrdinalIgnoreCase
@@ -161,6 +162,9 @@ public sealed class MetricsRepository : IDisposable
 
             foreach (var scopeMetrics in resourceMetric.ScopeMetrics)
             {
+                // OTLP defines an unset scope as equivalent to a scope with an empty name.
+                var scopeName = scopeMetrics.Scope?.Name ?? string.Empty;
+
                 foreach (var metric in scopeMetrics.Metrics)
                 {
                     switch (metric.DataCase)
@@ -168,15 +172,15 @@ public sealed class MetricsRepository : IDisposable
                         case Metric.DataOneofCase.None:
                             continue;
                         case Metric.DataOneofCase.Gauge:
-                            var gauge = this.GetGauge(resource, scopeMetrics.Scope.Name, metric.Name, metric.Description);
+                            var gauge = this.GetGauge(resource, scopeName, metric.Name, metric.Description);
                             gauge.Add(metric.Gauge.DataPoints);
                             break;
                         case Metric.DataOneofCase.Sum:
-                            var sum = this.GetSum(resource, scopeMetrics.Scope.Name, metric.Name, metric.Description);
+                            var sum = this.GetSum(resource, scopeName, metric.Name, metric.Description);
                             sum.Add(metric.Sum.DataPoints);
                             break;
                         case Metric.DataOneofCase.Histogram:
-                            var histograms = this.GetHistograms(resource, scopeMetrics.Scope.Name, metric.Name, metric.Description);
+                            var histograms = this.GetHistograms(resource, scopeName, metric.Name, metric.Description);
                             histograms.Add(metric.Histogram.DataPoints);
                             break;
                         case Metric.DataOneofCase.ExponentialHistogram:

@@ -15,6 +15,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using Xunit;
+using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 
 /// <summary>
 /// The OTLP/HTTP endpoints driven over a real request pipeline, so content negotiation and the charset
@@ -212,6 +213,171 @@ public sealed class OtlpHttpEndpointsTests
 
         Assert.Equal("test.gauge", gauge.Name);
         Assert.Single(gauge.DataPoints);
+    }
+
+    [Fact]
+    public async Task PostTraces_AcceptsSpansWithEveryOptionalFieldUnset()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        using var response = await harness.PostJson(
+            "/v1/traces",
+            $$"""
+            {
+                "resourceSpans": [
+                    {},
+                    {
+                        "scopeSpans": [
+                            {},
+                            {
+                                "spans": [{
+                                    "traceId": "{{Otlp.TRACE_ID}}",
+                                    "spanId": "{{Otlp.ROOT_SPAN_ID}}",
+                                    "events": [{}],
+                                    "links": [{}]
+                                }]
+                            }
+                        ]
+                    }
+                ]
+            }
+            """
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var span = Assert.Single(Assert.Single(harness.Traces.Traces).Spans);
+
+        Assert.Equal(Otlp.ROOT_SPAN_ID, span.Id);
+        Assert.Equal(StatusCode.Unset, span.StatusCode);
+        Assert.Single(span.Events);
+        Assert.Single(span.Links);
+
+        // An unset scope means the same as a scope with an empty name.
+        Assert.Equal("", span.Attributes["otel.library.name"]);
+    }
+
+    [Fact]
+    public async Task PostTraces_StoresAttributesWithoutAValueAsNull()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        using var response = await harness.PostJson(
+            "/v1/traces",
+            $$"""
+            {
+                "resourceSpans": [{
+                    "resource": { "attributes": [{ "key": "on.resource" }] },
+                    "scopeSpans": [{
+                        "scope": { "attributes": [{ "key": "on.scope" }] },
+                        "spans": [{
+                            "traceId": "{{Otlp.TRACE_ID}}",
+                            "spanId": "{{Otlp.ROOT_SPAN_ID}}",
+                            "attributes": [{ "key": "on.span" }],
+                            "events": [{ "attributes": [{ "key": "on.event" }] }],
+                            "links": [{ "attributes": [{ "key": "on.link" }] }]
+                        }]
+                    }]
+                }]
+            }
+            """
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var span = Assert.Single(Assert.Single(harness.Traces.Traces).Spans);
+
+        Assert.Null(span.Attributes["on.resource"]);
+        Assert.Null(span.Attributes["on.scope"]);
+        Assert.Null(span.Attributes["on.span"]);
+        Assert.Null(Assert.Single(span.Events).Attributes["on.event"]);
+        Assert.Null(Assert.Single(span.Links).Attributes["on.link"]);
+    }
+
+    [Fact]
+    public async Task PostMetrics_AcceptsMetricsWithEveryOptionalFieldUnset()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        using var response = await harness.PostJson(
+            "/v1/metrics",
+            """
+            {
+                "resourceMetrics": [
+                    {},
+                    {
+                        "scopeMetrics": [
+                            {},
+                            {
+                                "metrics": [
+                                    {},
+                                    { "gauge": {} },
+                                    { "sum": {} },
+                                    { "histogram": {} },
+                                    { "exponentialHistogram": {} },
+                                    { "summary": {} },
+                                    { "gauge": { "dataPoints": [{}] } },
+                                    { "sum": { "dataPoints": [{}] } },
+                                    { "histogram": { "dataPoints": [{}] } },
+                                    { "exponentialHistogram": { "dataPoints": [{}] } },
+                                    { "summary": { "dataPoints": [{}] } }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+            """
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var gauge = Assert.Single(harness.Metrics.Gauges);
+
+        Assert.Empty(gauge.Resource.Attributes);
+        Assert.Equal("", gauge.ScopeName);
+        Assert.Single(gauge.DataPoints);
+        Assert.Single(Assert.Single(harness.Metrics.Sums).DataPoints);
+        Assert.Single(Assert.Single(harness.Metrics.Histograms).Histograms);
+    }
+
+    [Fact]
+    public async Task PostMetrics_AcceptsAttributesWithoutAValue()
+    {
+        await using var harness = await Harness.StartAsync();
+
+        using var response = await harness.PostJson(
+            "/v1/metrics",
+            """
+            {
+                "resourceMetrics": [{
+                    "resource": {
+                        "attributes": [
+                            { "key": "on.resource" },
+                            { "key": "service.name", "value": { "stringValue": "checkout" } }
+                        ]
+                    },
+                    "scopeMetrics": [{
+                        "scope": { "attributes": [{ "key": "on.scope" }] },
+                        "metrics": [
+                            { "gauge": { "dataPoints": [{ "attributes": [{ "key": "on.point" }] }] } },
+                            { "sum": { "dataPoints": [{ "attributes": [{ "key": "on.point" }] }] } },
+                            { "histogram": { "dataPoints": [{ "attributes": [{ "key": "on.point" }] }] } }
+                        ]
+                    }]
+                }]
+            }
+            """
+        );
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var resource = Assert.Single(harness.Metrics.Resources);
+
+        Assert.Equal("service.name", Assert.Single(resource.Attributes).Key);
+        Assert.Single(Assert.Single(harness.Metrics.Gauges).DataPoints);
+        Assert.Single(Assert.Single(harness.Metrics.Sums).DataPoints);
+        Assert.Equal("on.point:", Assert.Single(Assert.Single(harness.Metrics.Histograms).Histograms).Key);
     }
 
     /// <summary>An OTLP/JSON export of one span, with whatever id encoding the caller wants to try.</summary>

@@ -95,7 +95,8 @@ public sealed partial class MetricsPage : IDisposable
         this.Metrics.FirstOrDefault(m =>
             string.Equals(m.Name, this.MetricName, StringComparison.OrdinalIgnoreCase)
             && (
-                string.IsNullOrEmpty(this.ResourceKey)
+                // An empty key is not a missing one: it belongs to the resource that has no attributes.
+                this.ResourceKey == null
                 || string.Equals(m.Resource.Key.Value, this.ResourceKey, StringComparison.OrdinalIgnoreCase)
             )
         );
