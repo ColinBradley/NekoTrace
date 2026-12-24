@@ -10,7 +10,12 @@ import {
     type SpanItem,
     type SpanLink,
 } from "./types.ts";
-import { buildUrlWithAddedFilterValue, queryOptionNames, writeUrlParameter } from "./urlState.ts";
+import {
+    buildUrlWithAddedFilterValue,
+    buildUrlWithSelectedSpan,
+    queryOptionNames,
+    writeUrlParameter,
+} from "./urlState.ts";
 
 const HIDE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M10.7 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a19.9 19.9 0 0 1-3.1 4.2" />
@@ -37,10 +42,12 @@ export interface SpanDetailsSettings {
     readonly spanNameHrefTemplate?: string;
 
     /**
-     * The URL of a linked span, with {traceId} and {spanId} standing in for the linked span's ids.
-     * The ids of linked spans are plain text when the template is unset.
+     * The URL of a linked span's trace, with no span selected.
+     * {traceId} stands in for the trace's id.
+     * The link to the span itself uses the same URL with the span selected.
+     * The ids in span links are plain text when the template is unset.
      */
-    readonly spanLinkHrefTemplate?: string;
+    readonly linkedTraceHrefTemplate?: string;
 
     /** The longest each span name has taken anywhere, which is what the performance figure is a share of. */
     readonly maxSpanDurationMsByName?: Record<string, number>;
@@ -285,19 +292,24 @@ export class SpanDetailsComponent {
 
         const { traceId, spanId } = spanLink;
 
-        const href = traceId === null || spanId === null
+        const traceHref = traceId === null
             ? undefined
-            : this.settings.spanLinkHrefTemplate
-                ?.replace("{traceId}", encodeURIComponent(traceId))
-                .replace("{spanId}", encodeURIComponent(spanId));
+            : this.settings.linkedTraceHrefTemplate?.replace("{traceId}", encodeURIComponent(traceId));
 
         list.append(
-            ...createRow("Trace", "trace-id", traceId ?? "(not recorded)"),
+            ...createRow(
+                "Trace",
+                "trace-id",
+                traceId ?? "(not recorded)",
+                traceId === null || traceHref === undefined ? undefined : createLink(traceId, traceHref)
+            ),
             ...createRow(
                 "Span",
                 "span-id",
                 spanId ?? "(not recorded)",
-                spanId === null || href === undefined ? undefined : createLink(spanId, href)
+                spanId === null || traceHref === undefined
+                    ? undefined
+                    : createLink(spanId, buildUrlWithSelectedSpan(traceHref, spanId))
             )
         );
 
