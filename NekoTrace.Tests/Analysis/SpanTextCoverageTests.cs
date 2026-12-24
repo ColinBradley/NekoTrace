@@ -27,8 +27,6 @@ public sealed class SpanTextCoverageTests
         // These repeat StartTime and EndTime.
         "SpanData.StartTimeMs",
         "SpanData.EndTimeMs",
-        // Nothing else in the text gives the trace state.
-        "SpanData.TraceState",
     };
 
     /// <summary>
@@ -50,7 +48,7 @@ public sealed class SpanTextCoverageTests
         ["SpanData.EndTimeMs"] = "1767323046908",
         ["SpanData.StatusCode"] = "status=Error",
         ["SpanData.StatusMessage"] = "sample status message",
-        ["SpanData.TraceState"] = "sample=state",
+        ["SpanData.TraceState"] = "trace state: sample=state",
         ["SpanData.Events"] = "event sample event",
         ["SpanData.Links"] = "link trace=",
         ["SpanEvent.Name"] = "sample event",
