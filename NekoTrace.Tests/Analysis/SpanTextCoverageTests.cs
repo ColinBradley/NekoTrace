@@ -27,22 +27,30 @@ public sealed class SpanTextCoverageTests
         // These repeat StartTime and EndTime.
         "SpanData.StartTimeMs",
         "SpanData.EndTimeMs",
+        // Nothing else in the text gives the trace state.
         "SpanData.TraceState",
     };
 
-    /// <summary>The text that shows each property of <see cref="sSpan"/>.</summary>
-    private static readonly Dictionary<string, string> sShownAs = new(StringComparer.Ordinal)
+    /// <summary>
+    /// The text to look for to tell whether each property of <see cref="sSpan"/> is shown.
+    /// Properties in <see cref="sNotShown"/> need an entry too, so that the list can't go out of date.
+    /// </summary>
+    private static readonly Dictionary<string, string> sSampleText = new(StringComparer.Ordinal)
     {
         ["SpanData.Id"] = SPAN_ID,
+        ["SpanData.TraceId"] = TRACE_ID,
         ["SpanData.ParentSpanId"] = PARENT_SPAN_ID,
         ["SpanData.Name"] = "sample span",
         ["SpanData.Kind"] = "kind=Producer",
         ["SpanData.Attributes"] = "span.key=span value",
         ["SpanData.StartTime"] = "2026-01-02T03:04:05.678Z",
+        ["SpanData.StartTimeMs"] = "1767323045678",
         // The end time is shown as the duration.
         ["SpanData.EndTime"] = "1.23s",
+        ["SpanData.EndTimeMs"] = "1767323046908",
         ["SpanData.StatusCode"] = "status=Error",
         ["SpanData.StatusMessage"] = "sample status message",
+        ["SpanData.TraceState"] = "sample=state",
         ["SpanData.Events"] = "event sample event",
         ["SpanData.Links"] = "link trace=",
         ["SpanEvent.Name"] = "sample event",
@@ -90,33 +98,51 @@ public sealed class SpanTextCoverageTests
         ],
     };
 
-    /// <summary>
-    /// Every property that the text should show.
-    /// Properties with no setter are left out, because they are computed from the others.
-    /// </summary>
+    // With no child span, the self time would equal the duration and be mistaken for it.
+    private static readonly SpanData sChildSpan = Fake.Span(
+        id: "ffffffffffffffff",
+        parentSpanId: SPAN_ID,
+        traceId: TRACE_ID
+    ) with
+    {
+        StartTime = sStart,
+        StartTimeMs = sStart.ToUnixTimeMilliseconds(),
+        EndTime = sStart.AddMilliseconds(500),
+        EndTimeMs = sStart.ToUnixTimeMilliseconds() + 500,
+    };
+
+    /// <summary>Every property that has a setter. The others are computed from these.</summary>
     public static TheoryData<string> PropertyNames =>
     [
         .. new[] { typeof(SpanData), typeof(SpanEvent), typeof(SpanLink) }
             .SelectMany(type => type.GetProperties())
             .Where(property => property.CanWrite)
-            .Select(property => $"{property.DeclaringType?.Name}.{property.Name}")
-            .Where(name => !sNotShown.Contains(name)),
+            .Select(property => $"{property.DeclaringType?.Name}.{property.Name}"),
     ];
 
     [Theory]
     [MemberData(nameof(PropertyNames))]
-    public void GetSpan_ShowsEveryPropertyNotListedAsNotShown(string propertyName)
+    public void GetSpan_ShowsThePropertyUnlessItIsListedAsNotShown(string propertyName)
     {
         Assert.True(
-            sShownAs.TryGetValue(propertyName, out var expected),
-            $"Show {propertyName} in the get_span text and add it to {nameof(sShownAs)}, or add it to {nameof(sNotShown)}."
+            sSampleText.TryGetValue(propertyName, out var sampleText),
+            $"Give {propertyName} a value in {nameof(sSpan)}, and add the text that would show it to {nameof(sSampleText)}."
         );
 
         using var traces = Fake.TracesRepository();
-        traces.GetOrAddTrace(TRACE_ID).AddSpan(sSpan);
+        traces.GetOrAddTrace(TRACE_ID).AddSpans([sSpan, sChildSpan]);
 
         var text = new TraceTools(new TraceViews(traces)).GetSpan(SPAN_ID, TRACE_ID);
 
-        Assert.Contains(expected, text, StringComparison.Ordinal);
+        var isShown = text.Contains(sampleText, StringComparison.Ordinal);
+
+        if (sNotShown.Contains(propertyName))
+        {
+            Assert.False(isShown, $"get_span shows {propertyName}, so remove it from {nameof(sNotShown)}.");
+        }
+        else
+        {
+            Assert.True(isShown, $"get_span doesn't show {propertyName}. Show it, or add it to {nameof(sNotShown)}.");
+        }
     }
 }
