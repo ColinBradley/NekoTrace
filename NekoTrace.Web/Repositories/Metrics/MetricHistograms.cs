@@ -22,7 +22,7 @@ public sealed class MetricHistograms : MetricItemBase
                     ';',
                     newHistogram.Attributes
                         .OrderBy(a => a.Key, StringComparer.Ordinal)
-                        .Select(a => $"{a.Key}:{a.Value.StringValue}")
+                        .Select(a => $"{a.Key}:{a.Value?.StringValue}")
                 );
 
                 histogramsBuilder[key] =

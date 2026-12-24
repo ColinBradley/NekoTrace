@@ -6,6 +6,7 @@ using NekoTrace.Web.Configuration;
 using NekoTrace.Web.Utilities;
 using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Common.V1;
+using OpenTelemetry.Proto.Resource.V1;
 using System.Collections.Concurrent;
 using System.Linq;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
@@ -106,18 +107,21 @@ public sealed class TracesRepository : IDisposable
 
         foreach (var resourceSpan in request.ResourceSpans)
         {
+            var resource = resourceSpan.Resource ?? new Resource();
             var resourceAttributes =
-                ConvertAttributes(resourceSpan.Resource.Attributes)
+                ConvertAttributes(resource.Attributes)
                     .ToArray();
 
             foreach (var scopeSpan in resourceSpan.ScopeSpans)
             {
+                // OTLP defines an unset scope as equivalent to a scope with an empty name.
+                var scope = scopeSpan.Scope ?? new InstrumentationScope();
                 var scopeAttributes =
-                    ConvertAttributes(scopeSpan.Scope.Attributes)
+                    ConvertAttributes(scope.Attributes)
                         .Concat(
                             [
-                                new("otel.library.name", scopeSpan.Scope.Name),
-                                new("otel.library.version", scopeSpan.Scope.Version),
+                                new("otel.library.name", scope.Name),
+                                new("otel.library.version", scope.Version),
                             ]
                         );
 
@@ -279,11 +283,11 @@ public sealed class TracesRepository : IDisposable
     private static DateTimeOffset TimeFromUnixNano(ulong time) =>
         DateTimeOffset.UnixEpoch.AddTicks(Convert.ToInt64(time / 100));
 
-    private static object? ConvertAnyValue(AnyValue value)
+    private static object? ConvertAnyValue(AnyValue? value)
     {
-        return value.ValueCase switch
+        return value?.ValueCase switch
         {
-            AnyValue.ValueOneofCase.None => null,
+            null or AnyValue.ValueOneofCase.None => null,
             AnyValue.ValueOneofCase.StringValue => value.StringValue,
             AnyValue.ValueOneofCase.BoolValue => value.BoolValue,
             AnyValue.ValueOneofCase.IntValue => value.IntValue,

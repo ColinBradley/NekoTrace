@@ -125,7 +125,7 @@
 				}
 				else if (selectedMetric is MetricDatapoints metricDatapoints)
 				{
-					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Where(a => a.Value.HasStringValue).Select(a => a.Value.StringValue)));
+					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Where(a => a.Value?.HasStringValue is true).Select(a => a.Value.StringValue)));
 
 					<ApexChart Options="this.MetricChartOptions"
 							   Height="@("100%")"
