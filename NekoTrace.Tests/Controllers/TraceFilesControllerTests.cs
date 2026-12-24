@@ -185,7 +185,7 @@ public sealed class TraceFilesControllerTests
     }
 
     [Fact]
-    public async Task RoundTrip_KeepsEventAndLinkAttributesToo()
+    public async Task RoundTrip_KeepsEventsAndLinksToo()
     {
         using var source = Fake.TracesRepository();
 
@@ -200,7 +200,16 @@ public sealed class TraceFilesControllerTests
                     Attributes = new() { ["exception.escaped"] = true, ["retries"] = 3L },
                 },
             ],
-            Links = [new() { ["linked.trace"] = Otlp.OTHER_TRACE_ID }],
+            Links =
+            [
+                new SpanLink()
+                {
+                    TraceId = Otlp.OTHER_TRACE_ID,
+                    SpanId = Otlp.CHILD_SPAN_ID,
+                    Attributes = new() { ["link.kind"] = "request", ["link.index"] = 3L },
+                },
+                new SpanLink() { TraceId = null, SpanId = null, Attributes = [] },
+            ],
         };
 
         Ingest(source, span);
@@ -215,7 +224,41 @@ public sealed class TraceFilesControllerTests
         Assert.Equal(Otlp.ORIGIN.AddMilliseconds(5), restoredEvent.Time);
         Assert.True(restoredEvent.Attributes["exception.escaped"] is true);
         Assert.Equal(3L, restoredEvent.Attributes["retries"]);
-        Assert.Equal(Otlp.OTHER_TRACE_ID, Assert.Single(restored.Links)["linked.trace"]);
+
+        Assert.Equal(2, restored.Links.Length);
+        Assert.Equal(Otlp.OTHER_TRACE_ID, restored.Links[0].TraceId);
+        Assert.Equal(Otlp.CHILD_SPAN_ID, restored.Links[0].SpanId);
+        Assert.Equal("request", restored.Links[0].Attributes["link.kind"]);
+        Assert.Equal(3L, restored.Links[0].Attributes["link.index"]);
+        Assert.Null(restored.Links[1].TraceId);
+        Assert.Null(restored.Links[1].SpanId);
+        Assert.Empty(restored.Links[1].Attributes);
+    }
+
+    [Fact]
+    public async Task Upload_ReadsLinksThatAreOnlyAttributes()
+    {
+        using var repository = Fake.TracesRepository();
+
+        var links = """[{}, { "link.index": 3, "TraceId": "an attribute" }]""";
+        var json = $$"""
+            {
+                "Version": {{TraceSerializableData.HEX_IDS_VERSION}},
+                "Id": "{{Otlp.TRACE_ID}}",
+                "Spans": [{{SpanJson(Otlp.ROOT_SPAN_ID, Otlp.TRACE_ID, links)}}]
+            }
+            """;
+
+        await Upload(repository, Gzip(Encoding.UTF8.GetBytes(json)));
+
+        var restored = Assert.Single(repository.TryGetTrace(Otlp.TRACE_ID)!.Spans).Links;
+
+        Assert.Equal(2, restored.Length);
+        Assert.All(restored, link => Assert.Null(link.TraceId));
+        Assert.All(restored, link => Assert.Null(link.SpanId));
+        Assert.Empty(restored[0].Attributes);
+        Assert.Equal(3L, restored[1].Attributes["link.index"]);
+        Assert.Equal("an attribute", restored[1].Attributes["TraceId"]);
     }
 
     [Fact]
@@ -500,7 +543,7 @@ public sealed class TraceFilesControllerTests
         return output.ToArray();
     }
 
-    private static string SpanJson(string spanId, string traceId) =>
+    private static string SpanJson(string spanId, string traceId, string links = "[]") =>
         $$"""
         {
             "Id": "{{spanId}}",
@@ -517,7 +560,7 @@ public sealed class TraceFilesControllerTests
             "StatusMessage": null,
             "TraceState": null,
             "Events": [],
-            "Links": []
+            "Links": {{links}}
         }
         """;
 }
