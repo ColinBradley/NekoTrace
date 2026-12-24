@@ -120,18 +120,20 @@ export class TraceRenderer {
     private readonly scrollBars: ScrollBars;
     private readonly minimap: Minimap;
 
-    private readonly selectedSpansParents = new Set<SpanItem>();
-    private readonly hotSpansParents = new Set<SpanItem>();
     private hotSpan?: SpanItem;
-    private selectedSpan?: SpanItem;
+
+    /**
+     * The id of the selected span. The trace might not have a span with this id yet.
+     * A SpanItem kept here would go stale, because setSpans replaces every SpanItem.
+     */
+    private selectedSpanId?: string;
 
     private activeSpanChangedCallback?: (span?: SpanItem) => void;
     private selectedSpanChangedCallback?: (span?: SpanItem) => void;
     private spanColorGroupsChangedCallback?: (groups: readonly SpanColorGroup[]) => void;
-    private lastReportedActiveSpanId?: string;
+    private lastReportedActiveSpan?: SpanItem;
 
     private spansById = new Map<string, SpanItem>();
-    private pendingSelectedSpanId?: string;
     private devicePixelRatioQuery?: MediaQueryList;
 
     private spanColorSelector = "";
@@ -161,17 +163,21 @@ export class TraceRenderer {
         }));
 
         this.minimap = new Minimap(canvasElement, {
-            getContent: () => ({
-                spansByRow: this.spansByRow,
-                startMs: this.startMs,
-                durationMs: this.durationMs,
-                aspectRatio: this.canvasElement.width / this.contentHeight,
-                selectedSpan:
-                    this.selectedSpan !== undefined
-                    && this.spansByRow[this.selectedSpan.rowIndex]?.includes(this.selectedSpan)
-                        ? this.selectedSpan
-                        : undefined,
-            }),
+            getContent: () => {
+                const selectedSpan = this.selectedSpan;
+
+                return {
+                    spansByRow: this.spansByRow,
+                    startMs: this.startMs,
+                    durationMs: this.durationMs,
+                    aspectRatio: this.canvasElement.width / this.contentHeight,
+                    selectedSpan:
+                        selectedSpan !== undefined
+                        && this.spansByRow[selectedSpan.rowIndex]?.includes(selectedSpan)
+                            ? selectedSpan
+                            : undefined,
+                };
+            },
             getVisibleArea: () => this.getVisibleArea({
                 zoomRatio: this.zoomRatio,
                 left: this.left,
@@ -470,8 +476,10 @@ export class TraceRenderer {
         this.updateSpanLocations();
         this.updateSpanColors();
 
-        this.applySelectedSpanId(this.pendingSelectedSpanId);
         this.setHotSpan();
+
+        // setHotSpan reports nothing during a scroll bar or minimap drag.
+        this.reportActiveSpan();
 
         this.render();
     }
@@ -480,6 +488,7 @@ export class TraceRenderer {
      * Sets the callback for changes to the active span.
      * The active span is the span that the detail panel shows.
      * It changes on hover as well as on click.
+     * It also changes when spans arrive, because each span is then a new SpanItem.
      */
     public setActiveSpanChangedCallback(callback: (span?: SpanItem) => void) {
         this.activeSpanChangedCallback = callback;
@@ -1139,29 +1148,36 @@ export class TraceRenderer {
         this.render();
     }
 
+    /** The selected span. Undefined when no span is selected, or when the trace doesn't have the span. */
+    private get selectedSpan(): SpanItem | undefined {
+        return this.selectedSpanId === undefined
+            ? undefined
+            : this.spansById.get(this.selectedSpanId);
+    }
+
+    /** The span that the detail panel shows: the hot span, or the selected span when no span is hot. */
+    private get activeSpan(): SpanItem | undefined {
+        return this.hotSpan ?? this.selectedSpan;
+    }
+
     /**
-     * Selects the span with the given id, or clears the selection when no span has that id.
+     * Selects the span with the given id, or clears the selection when there is no id.
      * The id comes from the host, so this doesn't call the selected span callback.
-     * The id can arrive before its span does, so it is kept and applied again whenever spans arrive.
+     * The id can arrive before its span does. The span is then selected when it arrives.
      */
     private applySelectedSpanId(spanId?: string) {
-        this.pendingSelectedSpanId = spanId;
-
-        const span = spanId === undefined ? undefined : this.spansById.get(spanId);
-
-        if (span === this.selectedSpan) {
+        if (spanId === this.selectedSpanId) {
             return;
         }
 
-        this.applySelection(span);
+        this.selectedSpanId = spanId;
+
         this.reportActiveSpan();
         this.render();
     }
 
     private setSelectedSpan(span?: SpanItem) {
-        this.pendingSelectedSpanId = span?.id;
-
-        this.applySelection(span);
+        this.selectedSpanId = span?.id;
 
         this.selectedSpanChangedCallback?.(span);
 
@@ -1169,34 +1185,20 @@ export class TraceRenderer {
         this.render();
     }
 
-    private applySelection(span?: SpanItem) {
-        this.selectedSpan = span;
-
-        if (span === undefined) {
-            this.selectedSpansParents.clear();
-        } else {
-            populateParents(this.selectedSpansParents, span);
-        }
-    }
-
-    /**
-     * Reports the active span to the callback when it has changed.
-     * The active span is the hot span, or the selected span when no span is hot.
-     */
+    /** Reports the active span to the callback when it has changed. */
     private reportActiveSpan() {
-        const activeSpan = this.hotSpan ?? this.selectedSpan;
+        const activeSpan = this.activeSpan;
 
-        if (this.lastReportedActiveSpanId === activeSpan?.id) {
+        if (this.lastReportedActiveSpan === activeSpan) {
             return;
         }
 
-        this.lastReportedActiveSpanId = activeSpan?.id;
+        this.lastReportedActiveSpan = activeSpan;
         this.activeSpanChangedCallback?.(activeSpan);
     }
 
     private clearHotSpan() {
         this.hotSpan = undefined;
-        this.hotSpansParents.clear();
         this.reportActiveSpan();
     }
 
@@ -1232,12 +1234,6 @@ export class TraceRenderer {
                     (this.left + s.absolutePixelPositionX) < this.pointerX
                     && (this.left + s.absolutePixelPositionX + s.pixelWidth) > this.pointerX
                 );
-
-        if (this.hotSpan === undefined) {
-            this.hotSpansParents.clear();
-        } else {
-            populateParents(this.hotSpansParents, this.hotSpan);
-        }
 
         this.reportActiveSpan();
     }
@@ -1555,6 +1551,9 @@ export class TraceRenderer {
         const minChildTimeShadingPixelWidth =
             MIN_CHILD_TIME_SHADING_CSS_PIXELS * devicePixelRatioCache;
 
+        const selectedSpan = this.selectedSpan;
+        const activeSpanAncestors = getAncestors(this.activeSpan);
+
         for (const span of this.filteredSpans) {
             // Skip spans that are entirely off the canvas.
             if (
@@ -1566,11 +1565,8 @@ export class TraceRenderer {
             }
 
             const isHot = span === this.hotSpan;
-            const isSelected = span === this.selectedSpan;
-            const isParent =
-                this.hotSpan === undefined
-                    ? this.selectedSpansParents.has(span)
-                    : this.hotSpansParents.has(span);
+            const isSelected = span === selectedSpan;
+            const isActiveSpanAncestor = activeSpanAncestors.has(span);
 
             this.canvasContext.fillStyle = span.color;
             this.renderSpanBackground(span);
@@ -1589,7 +1585,7 @@ export class TraceRenderer {
                 this.renderSpanBackground(span);
             }
 
-            if (isParent) {
+            if (isActiveSpanAncestor) {
                 this.canvasContext.fillStyle = this.spanParentOverlayColor;
                 this.renderSpanBackground(span);
             }
@@ -2354,14 +2350,16 @@ function isSameSet(a: Set<string>, b: Set<string>): boolean {
     return true;
 }
 
-function populateParents(parents: Set<SpanItem>, span: SpanItem): void {
-    parents.clear();
+function getAncestors(span?: SpanItem): Set<SpanItem> {
+    const ancestors = new Set<SpanItem>();
 
-    let current = span.parent;
-    while (current != undefined) {
-        parents.add(current);
+    let current = span?.parent;
+    while (current !== undefined) {
+        ancestors.add(current);
         current = current.parent;
     }
+
+    return ancestors;
 }
 
 /** A shift+drag in progress, in canvas device pixels. */
