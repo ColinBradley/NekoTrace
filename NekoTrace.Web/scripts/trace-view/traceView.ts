@@ -130,6 +130,7 @@ export class TraceRenderer {
 
     private activeSpanChangedCallback?: (span?: SpanItem) => void;
     private selectedSpanChangedCallback?: (span?: SpanItem) => void;
+    private dragEndedCallback?: () => void;
     private spanColorGroupsChangedCallback?: (groups: readonly SpanColorGroup[]) => void;
     private lastReportedActiveSpan?: SpanItem;
 
@@ -198,10 +199,7 @@ export class TraceRenderer {
             zoomToSelection: selection =>
                 this.animateViewTo(this.getMinimapSelectionView(selection)),
             render: () => this.render(),
-            dragEnded: () => {
-                this.setHotSpan();
-                this.render();
-            },
+            dragEnded: () => this.finishDrag(),
         });
 
         canvasElement.addEventListener("pointermove", this.canvasElement_pointermove);
@@ -442,6 +440,10 @@ export class TraceRenderer {
         // Receiving spans is the other point at which the canvas is known to be laid out.
         this.resizeCanvas();
 
+        const previousStartMs = this.startMs;
+        const previousDurationMs = this.durationMs;
+        const previousAnchorSpan = this.findAnchorSpan();
+
         this.spans = spans.map((s, index) => (
             {
                 ...s,
@@ -470,12 +472,9 @@ export class TraceRenderer {
             span.parent = this.spansById.get(span.parentSpanId);
         }
 
-        const previousStartMs = this.startMs;
-        const previousDurationMs = this.durationMs;
-
         this.updateClockGroups();
         this.updateSpanTimes();
-        this.keepTimeRange(previousStartMs, previousDurationMs);
+        this.keepTimeRange(previousStartMs, previousDurationMs, previousAnchorSpan);
         this.arrangeSpans();
         this.updateSpanLocations();
         this.updateSpanColors();
@@ -505,6 +504,22 @@ export class TraceRenderer {
      */
     public setSelectedSpanChangedCallback(callback: (span?: SpanItem) => void) {
         this.selectedSpanChangedCallback = callback;
+    }
+
+    /**
+     * Whether a scroll bar drag, minimap drag or zoom selection is in progress.
+     * New spans for the same trace should wait until this is false.
+     * Otherwise the drag would move or zoom the view to the wrong place.
+     */
+    public get isDragging(): boolean {
+        return this.scrollBars.isDragging
+            || this.minimap.isDragging
+            || this.zoomSelection !== undefined;
+    }
+
+    /** Sets the callback for when isDragging becomes false. */
+    public setDragEndedCallback(callback: () => void) {
+        this.dragEndedCallback = callback;
     }
 
     /** Sets the callback for changes to the colour groups, or to their colours. */
@@ -634,8 +649,7 @@ export class TraceRenderer {
                 );
             }
 
-            this.setHotSpan();
-            this.render();
+            this.finishDrag();
             return;
         }
 
@@ -709,8 +723,7 @@ export class TraceRenderer {
             return;
         }
 
-        this.setHotSpan();
-        this.render();
+        this.finishDrag();
     }
 
     private beginZoomSelection(e: PointerEvent) {
@@ -763,8 +776,18 @@ export class TraceRenderer {
     private endScrollBarDrag() {
         this.scrollBars.endDrag();
 
+        this.finishDrag();
+    }
+
+    /**
+     * Updates what is hot, redraws, and then calls the drag ended callback.
+     * Call this whenever isDragging becomes false.
+     */
+    private finishDrag() {
         this.setHotSpan();
         this.render();
+
+        this.dragEndedCallback?.();
     }
 
     /**
@@ -1077,30 +1100,83 @@ export class TraceRenderer {
     }
 
     /**
-     * Keeps a zoomed view on the same time range after the trace's start or duration has changed.
+     * Returns the span that keepTimeRange keeps at the same horizontal position.
+     * The anchor is the selected span if it is on screen, and otherwise the span nearest the middle of the view.
+     * Returns undefined when no span is on screen.
+     */
+    private findAnchorSpan(): SpanItem | undefined {
+        const { width, height } = this.canvasElement;
+        let anchorSpan: SpanItem | undefined;
+        let anchorDistance = Infinity;
+
+        for (const span of this.filteredSpans) {
+            const left = this.left + span.absolutePixelPositionX;
+            const right = left + span.pixelWidth;
+            const top = this.top + span.absolutePixelPositionY;
+            const bottom = top + this.spanHeightTotal;
+
+            if (right < 0 || left > width || bottom < this.timeLineHeight || top > height) {
+                continue;
+            }
+
+            if (span.id === this.selectedSpanId) {
+                return span;
+            }
+
+            const distance = Math.hypot(
+                ((left + right) - width) / 2,
+                ((top + bottom) - (this.timeLineHeight + height)) / 2
+            );
+
+            if (distance < anchorDistance) {
+                anchorSpan = span;
+                anchorDistance = distance;
+            }
+        }
+
+        return anchorSpan;
+    }
+
+    /**
+     * Keeps a zoomed or panned view on the same time range after the spans have changed.
+     * New spans can change the clock offsets, which moves all of a clock's spans in time.
+     * The view therefore follows the anchor span, so that span stays at the same horizontal position.
+     * The anchor span is one that was on screen before the change. See findAnchorSpan.
      * A view that shows the whole trace is left alone, so it still shows the whole trace.
      * The caller must then call updateSpanLocations.
      */
-    private keepTimeRange(previousStartMs: number, previousDurationMs: number) {
+    private keepTimeRange(
+        previousStartMs: number,
+        previousDurationMs: number,
+        previousAnchorSpan: SpanItem | undefined
+    ) {
         const animation = this.viewAnimation;
-        const isWholeTraceShown = (animation?.to.zoomRatio ?? this.zoomRatio) <= 1;
+        const view = { zoomRatio: this.zoomRatio, left: this.left, top: this.top };
 
-        if (isWholeTraceShown || previousDurationMs <= 0 || this.durationMs <= 0) {
+        if (
+            previousDurationMs <= 0
+            || this.durationMs <= 0
+            || this.isWholeTraceShown(animation?.to ?? view)
+        ) {
             return;
         }
 
+        const anchorSpan = previousAnchorSpan && this.spansById.get(previousAnchorSpan.id);
+        const anchorMoveMs = previousAnchorSpan === undefined || anchorSpan === undefined
+            ? 0
+            : anchorSpan.adjustedStartTimeMs - previousAnchorSpan.adjustedStartTimeMs;
+
         const zoomScale = this.durationMs / previousDurationMs;
         const startOffset =
-            (this.startMs - previousStartMs) / previousDurationMs * this.canvasElement.width;
+            (this.startMs - previousStartMs - anchorMoveMs) / previousDurationMs * this.canvasElement.width;
 
-        const convert = (view: ViewState): ViewState => ({
-            zoomRatio: view.zoomRatio * zoomScale,
-            left: view.left + (startOffset * view.zoomRatio),
-            top: view.top,
+        const convert = (from: ViewState): ViewState => ({
+            zoomRatio: from.zoomRatio * zoomScale,
+            left: from.left + (startOffset * from.zoomRatio),
+            top: from.top,
         });
 
-        const { zoomRatio, left } =
-            convert({ zoomRatio: this.zoomRatio, left: this.left, top: this.top });
+        const { zoomRatio, left } = convert(view);
 
         this.zoomRatio = zoomRatio;
         this.left = left;
@@ -1109,6 +1185,13 @@ export class TraceRenderer {
             animation.from = convert(animation.from);
             animation.to = convert(animation.to);
         }
+    }
+
+    /** Whether a view shows the trace from start to end. */
+    private isWholeTraceShown(view: ViewState): boolean {
+        const canvasWidth = this.canvasElement.width;
+
+        return view.left >= 0 && view.left + (canvasWidth * view.zoomRatio) <= canvasWidth;
     }
 
     private readonly canvasElement_resized = (entries: ResizeObserverEntry[]) => {

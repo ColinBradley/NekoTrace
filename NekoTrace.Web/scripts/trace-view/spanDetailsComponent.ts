@@ -98,7 +98,7 @@ export class SpanDetailsComponent {
 
         this.renderContent();
 
-        // Rendering replaces the checkbox, so using it from the keyboard would otherwise lose the focus.
+        // Rendering can replace the checkbox, so using it from the keyboard would otherwise lose the focus.
         if (isWrapValuesFocused) {
             this.wrapValuesInput?.focus();
         }
@@ -109,19 +109,40 @@ export class SpanDetailsComponent {
     }
 
     private renderContent() {
-        this.root.replaceChildren();
         this.root.classList.toggle(
             EXPANDED_VALUES_CLASS_NAME,
             this.settings.expandValues
         );
 
-        const span = this.span;
-        if (span === undefined) {
-            this.root.append(...this.createOverview());
-            return;
+        const newSections = this.span === undefined
+            ? this.createOverview()
+            : this.createSpanSections(this.span);
+        const oldSections = [...this.root.children];
+
+        // An unchanged section is left in place, because replacing it would clear any text selected in it.
+        for (const [index, section] of newSections.entries()) {
+            const oldSection = oldSections[index];
+
+            if (oldSection === undefined) {
+                this.root.append(section);
+            } else if (!oldSection.isEqualNode(section)) {
+                oldSection.replaceWith(section);
+            }
         }
 
-        this.root.append(this.createHeader(span), this.createStatsList(span));
+        for (const section of oldSections.slice(newSections.length)) {
+            section.remove();
+        }
+
+        // The checkbox is set after every render, because its section can be left in place when the setting has changed.
+        // isEqualNode doesn't compare whether a checkbox is checked.
+        if (this.wrapValuesInput !== null) {
+            this.wrapValuesInput.checked = this.settings.expandValues;
+        }
+    }
+
+    private createSpanSections(span: SpanItem): HTMLElement[] {
+        const sections = [this.createHeader(span), this.createStatsList(span)];
 
         if (span.statusMessage !== undefined && span.statusMessage !== null && span.statusMessage !== "") {
             const message = document.createElement("div");
@@ -129,24 +150,26 @@ export class SpanDetailsComponent {
             message.classList.toggle("error", span.statusCode === StatusCode.Error);
             message.append(createCopyableValueElement(span.statusMessage));
 
-            this.root.append(message);
+            sections.push(message);
         }
 
-        this.root.append(this.createSpanList(span));
+        sections.push(this.createSpanList(span));
 
         if (span.events.length > 0) {
             const heading = document.createElement("h2");
             heading.textContent = "Events";
 
-            this.root.append(heading, createItemList(span.events.map(e => this.createEventList(e))));
+            sections.push(heading, createItemList(span.events.map(e => this.createEventList(e))));
         }
 
         if (span.links !== undefined && span.links.length > 0) {
             const heading = document.createElement("h2");
             heading.textContent = "Links";
 
-            this.root.append(heading, createItemList(span.links.map(l => this.createSpanLinkList(l))));
+            sections.push(heading, createItemList(span.links.map(l => this.createSpanLinkList(l))));
         }
+
+        return sections;
     }
 
     /** What the panel shows while no span is active: which spans each colour stands for. */
@@ -211,7 +234,6 @@ export class SpanDetailsComponent {
 
         checkbox.root.classList.add("wrap-values");
         checkbox.root.title = "When this is off, each value is cut to one line until you hover over it.";
-        checkbox.input.checked = this.settings.expandValues;
 
         return checkbox.root;
     }

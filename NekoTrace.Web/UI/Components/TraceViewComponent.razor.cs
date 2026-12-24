@@ -27,6 +27,20 @@ public sealed partial class TraceViewComponent : IDisposable
         "hiddenAttributeNames",
     ];
 
+    /// <summary>
+    /// The trace that the last render showed, or null when there was no trace to show.
+    /// </summary>
+    private TraceItem? mRenderedTrace;
+
+    /// <summary>
+    /// The spans that the trace had at the last render.
+    /// They are kept separately because <see cref="TraceItem.Spans"/> changes when spans arrive.
+    /// </summary>
+    private ImmutableArray<SpanData> mRenderedSpans;
+
+    /// <summary>
+    /// The spans last sent to the trace viewer. Empty when the page has no viewer.
+    /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
     private DotNetObjectReference<TraceViewComponent>? mSelfReference;
     private bool mHasPendingRefresh;
@@ -59,10 +73,10 @@ public sealed partial class TraceViewComponent : IDisposable
             : this.TracesRepo.TryGetTrace(this.TraceId);
 
     /// <summary>
-    /// Whether the trace has gained spans, or been removed, since its spans were last sent to the trace viewer.
+    /// Whether the trace has gained spans, or been removed, since the last render.
     /// </summary>
     private bool HasTraceChanged =>
-        !mClientSpans.Equals(this.Trace?.Spans ?? []);
+        !mRenderedSpans.Equals(this.Trace?.Spans ?? []);
 
     private string FullViewUri =>
         QueryHelpers.AddQueryString(
@@ -110,23 +124,20 @@ public sealed partial class TraceViewComponent : IDisposable
             mSelfReference = DotNetObjectReference.Create(this);
         }
 
-        var trace = this.Trace;
+        // Uses what the last render saved, because the repository can have changed since then.
+        // A null trace means that the last render put no viewer on the page.
+        var trace = mRenderedTrace;
         if (
             this.TraceModule is null
             || trace is null
             || this.TraceViewElement is null
-            || mClientSpans.Equals(trace.Spans)
+            || mClientSpans.Equals(mRenderedSpans)
         )
         {
-            if (trace is null || this.TraceViewElement is null)
-            {
-                mClientSpans = [];
-            }
-
             return;
         }
 
-        mClientSpans = trace.Spans;
+        mClientSpans = mRenderedSpans;
 
         await this.TraceModule.InvokeVoidAsync(
             "initialize",
@@ -154,7 +165,7 @@ public sealed partial class TraceViewComponent : IDisposable
                         Links = s.Links,
                     }
                 ),
-                MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(trace),
+                MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(mRenderedSpans),
             },
             mSelfReference,
             nameof(this.Navigate)
@@ -171,6 +182,26 @@ public sealed partial class TraceViewComponent : IDisposable
 #pragma warning restore CA1054
     {
         this.Navigation.NavigateTo(url, replace: true);
+    }
+
+    /// <summary>
+    /// Saves the trace and its current spans for <see cref="OnAfterRenderAsync"/> and
+    /// <see cref="HasTraceChanged"/>, and returns the trace.
+    /// Returns null when there is no trace to show.
+    /// Call this once, at the start of each render.
+    /// </summary>
+    private TraceItem? SnapshotTrace()
+    {
+        mRenderedTrace = this.Trace;
+        mRenderedSpans = mRenderedTrace?.Spans ?? [];
+
+        if (mRenderedTrace is null)
+        {
+            // This render removes the viewer, and a later viewer starts without spans.
+            mClientSpans = [];
+        }
+
+        return mRenderedTrace;
     }
 
     private async void TracesRepo_TracesChanged()
@@ -211,11 +242,11 @@ public sealed partial class TraceViewComponent : IDisposable
             .Select(name => new KeyValuePair<string, StringValues>(name, query[name]));
     }
 
-    private Dictionary<string, double> GetSpanNameMaxDurations(TraceItem trace)
+    private Dictionary<string, double> GetSpanNameMaxDurations(ImmutableArray<SpanData> spans)
     {
         var maxDurations = new Dictionary<string, double>(StringComparer.Ordinal);
 
-        foreach (var name in trace.Spans.Select(s => s.Name).Distinct(StringComparer.Ordinal))
+        foreach (var name in spans.Select(s => s.Name).Distinct(StringComparer.Ordinal))
         {
             if (this.TracesRepo.SpanRepositoriesByName.TryGetValue(name, out var spanRepository))
             {
