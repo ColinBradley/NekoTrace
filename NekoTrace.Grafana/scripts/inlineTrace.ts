@@ -54,7 +54,7 @@ export class InlineTrace {
         const spans = readGrafanaSpans(grafanaSpans);
 
         keepTrace(this.host.dataSourceUid, this.host.traceId, spans);
-        this.display.show(spans);
+        this.display.show(spans, this.host.dataSourceUid);
     }
 
     public setTheme(theme: GrafanaTheme) {

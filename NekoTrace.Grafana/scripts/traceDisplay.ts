@@ -1,8 +1,13 @@
 // Importing index.ts also defines the viewer's custom element, so a type-only import isn't enough.
-import { ELEMENT_NAME, type TraceViewElement } from "../../NekoTrace.Web/scripts/trace-view/index.ts";
+import {
+    ELEMENT_NAME,
+    SPAN_LINK_HREF_ATTRIBUTE_NAME,
+    type TraceViewElement,
+} from "../../NekoTrace.Web/scripts/trace-view/index.ts";
 import { isDefaultView, setIsDefaultView } from "./defaultView.ts";
 import type { GrafanaData, GrafanaRuntime, GrafanaTheme } from "./grafana.ts";
 import { findKeptSpans } from "./latestTrace.ts";
+import { buildSpanLinkUrlTemplate } from "./routes.ts";
 import { fetchSpans } from "./tempoTrace.ts";
 import { buildThemeStyles } from "./theme.ts";
 import { showTraceSummary } from "./traceSummary.ts";
@@ -30,8 +35,13 @@ export class TraceDisplay {
     private readonly message = document.createElement("div");
     private readonly viewElement = document.createElement(ELEMENT_NAME) as TraceViewElement;
 
-    private readonly pathname = location.pathname;
+    /**
+     * The URL path that this display's trace was opened at.
+     * The path can change, because the trace page uses the same display when a span link leads to another trace.
+     */
+    private pathname = location.pathname;
 
+    private dataSourceUid?: string;
     private theme?: GrafanaTheme;
     private loading?: AbortController;
     private isDisposed = false;
@@ -50,6 +60,7 @@ export class TraceDisplay {
         container.append(this.themeElement, header, this.message, this.viewElement);
 
         window.addEventListener("locationchange", this.window_locationchange);
+        window.addEventListener("popstate", this.window_popstate);
     }
 
     public setTheme(theme: GrafanaTheme) {
@@ -75,6 +86,7 @@ export class TraceDisplay {
         this.loading?.abort();
 
         window.removeEventListener("locationchange", this.window_locationchange);
+        window.removeEventListener("popstate", this.window_popstate);
 
         this.container.replaceChildren();
     }
@@ -86,6 +98,7 @@ export class TraceDisplay {
      */
     public async load(traceId: string, dataSourceUid: string | undefined): Promise<string | undefined> {
         this.loading?.abort();
+        this.pathname = location.pathname;
 
         const loading = this.loading = new AbortController();
 
@@ -101,7 +114,7 @@ export class TraceDisplay {
             const keptSpans = findKeptSpans(dataSourceUid, traceId);
 
             if (keptSpans !== undefined) {
-                return this.show(keptSpans);
+                return this.show(keptSpans, dataSourceUid);
             }
 
             const dataSource = await runtime.getDataSourceSrv().get(dataSourceUid);
@@ -114,7 +127,7 @@ export class TraceDisplay {
                 return undefined;
             }
 
-            return this.show(spans);
+            return this.show(spans, dataSourceUid);
         } catch (error) {
             if (!loading.signal.aborted) {
                 // Grafana's request errors aren't Error instances.
@@ -129,9 +142,14 @@ export class TraceDisplay {
 
     /**
      * Shows a trace's spans.
+     * The given data source is the one that the spans came from.
+     * Span links open their traces from the same data source.
      * The result is the name of the trace's root span, or undefined when no root span is found.
      */
-    public show(spans: SpanData[]): string | undefined {
+    public show(spans: SpanData[], dataSourceUid: string): string | undefined {
+        this.dataSourceUid = dataSourceUid;
+        this.updateSpanLinkUrls();
+
         this.message.hidden = true;
         this.viewElement.hidden = false;
         this.viewElement.trace = { spans };
@@ -151,7 +169,11 @@ export class TraceDisplay {
         showTraceSummary(this.summary, []);
     }
 
+    private readonly window_popstate = () => this.updateSpanLinkUrls();
+
     private readonly window_locationchange = () => {
+        this.updateSpanLinkUrls();
+
         // When Grafana navigates, this event arrives before Grafana has recorded the new location.
         // The microtask runs after Grafana has recorded it.
         queueMicrotask(() => {
@@ -177,6 +199,21 @@ export class TraceDisplay {
         }
 
         locationService.replace(location.pathname.substring(config.appSubUrl.length) + location.search + location.hash);
+    }
+
+    /** Keeps the viewer's current options in the URLs of span links. */
+    private updateSpanLinkUrls() {
+        if (this.dataSourceUid === undefined) {
+            return;
+        }
+
+        const template = this.host.runtime.config.appSubUrl
+            + buildSpanLinkUrlTemplate(this.dataSourceUid, new URLSearchParams(location.search));
+
+        // Setting the attribute redraws the detail panel, even when the value is the same.
+        if (this.viewElement.getAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME) !== template) {
+            this.viewElement.setAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME, template);
+        }
     }
 
     private createDefaultViewControl(): HTMLElement {

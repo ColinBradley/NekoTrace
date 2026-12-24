@@ -18,7 +18,7 @@ export const DEFAULT_SPAN_COLOR_SELECTOR = "otel.library.name";
 
 const SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME = "data-span-color-selector";
 const SPAN_NAME_HREF_ATTRIBUTE_NAME = "data-span-name-href";
-const SPAN_LINK_HREF_ATTRIBUTE_NAME = "data-span-link-href";
+export const SPAN_LINK_HREF_ATTRIBUTE_NAME = "data-span-link-href";
 
 /**
  * The whole viewer as one element: control bar, flame graph and the detail panel.

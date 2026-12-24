@@ -1,3 +1,5 @@
+import { queryOptionNames } from "../../NekoTrace.Web/scripts/trace-view/urlState.ts";
+
 /** The path of this plugin's pages, relative to Grafana's base path. */
 export const APP_PATH = "/a/nekotrace-app";
 
@@ -15,6 +17,27 @@ export function buildTraceUrl(traceId: string, dataSourceUid: string): string {
     const query = new URLSearchParams({ [DATA_SOURCE_PARAMETER]: dataSourceUid });
 
     return `${TRACE_PATH_PREFIX}${encodeURIComponent(traceId)}?${query}`;
+}
+
+/**
+ * A template for the URL of a linked span on the trace page.
+ * The URL keeps the viewer's options from the given query parameters, except for the selected span.
+ * The viewer replaces {traceId} and {spanId} with the linked span's ids.
+ * The URL is relative to Grafana's base path.
+ */
+export function buildSpanLinkUrlTemplate(dataSourceUid: string, currentParameters: URLSearchParams): string {
+    const query = new URLSearchParams({ [DATA_SOURCE_PARAMETER]: dataSourceUid });
+
+    for (const name of Object.values(queryOptionNames)) {
+        const value = currentParameters.get(name);
+
+        if (value !== null && name !== queryOptionNames.selectedSpanId) {
+            query.set(name, value);
+        }
+    }
+
+    // The placeholders are added by hand because URLSearchParams would escape their braces.
+    return `${TRACE_PATH_PREFIX}{traceId}?${query}&${queryOptionNames.selectedSpanId}={spanId}`;
 }
 
 /** The trace that a URL is for, or undefined when the URL isn't for a trace. */
