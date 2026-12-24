@@ -56,6 +56,21 @@ export interface KeyValue {
     readonly value: unknown;
 }
 
+/** A reference from a span to its parent, or to a span that it links to. */
+export interface SpanReference {
+    /**
+     * "CHILD_OF" for the span's parent, and "FOLLOWS_FROM" for a span link.
+     * Undefined in a data frame, where every reference is a span link.
+     */
+    readonly refType?: string;
+
+    readonly traceID: string;
+    readonly spanID: string;
+
+    /** The attributes of a span link. */
+    readonly tags?: readonly KeyValue[] | null;
+}
+
 /** A span in Grafana's trace view. Its times are in microseconds. */
 export interface GrafanaSpan {
     readonly spanID: string;
@@ -72,7 +87,10 @@ export interface GrafanaSpan {
     readonly instrumentationLibraryVersion?: string;
     readonly tags?: readonly KeyValue[];
     readonly process: { readonly tags: readonly KeyValue[] };
-    readonly references: readonly { readonly refType: string; readonly spanID: string }[];
+
+    /** Null in a data frame when the span has no links. */
+    readonly references: readonly SpanReference[] | null;
+
     readonly logs?: readonly {
         readonly timestamp: number;
         readonly name?: string;

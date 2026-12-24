@@ -82,6 +82,9 @@ export interface SpanColorGroup {
 }
 
 export interface TraceViewData {
+    /** The trace's id. The viewer resets its zoom and position when the id changes. */
+    readonly traceId: string;
+
     readonly spans: SpanData[];
 
     /** The longest a duration of each span across every trace, by span name. */

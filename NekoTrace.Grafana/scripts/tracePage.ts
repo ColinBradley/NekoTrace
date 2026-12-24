@@ -29,7 +29,12 @@ export class TracePage {
 
         this.display = new TraceDisplay(
             container,
-            { data: host.data, runtime: host.runtime, actions: [this.exploreLink] }
+            {
+                data: host.data,
+                runtime: host.runtime,
+                actions: [this.exploreLink],
+                isOnPage: () => this.route !== undefined,
+            }
         );
 
         window.addEventListener("locationchange", this.window_locationchange);
@@ -65,7 +70,12 @@ export class TracePage {
 
     private async load() {
         const route = this.route;
-        const key = route && `${route.dataSourceUid ?? ""}/${route.traceId}`;
+        const { runtime } = this.host;
+
+        // The key uses the default data source when the URL names none.
+        // Span links always name one, so a link within the same trace would otherwise load the trace again.
+        const dataSourceUid = route?.dataSourceUid ?? runtime.getDataSourceSrv().getList({ type: "tempo" })[0]?.uid;
+        const key = route && `${dataSourceUid ?? ""}/${route.traceId}`;
 
         if (key === this.shownKey && key !== undefined) {
             return;
@@ -80,9 +90,6 @@ export class TracePage {
         }
 
         this.host.setTitle(route.traceId);
-
-        const { runtime } = this.host;
-        const dataSourceUid = route.dataSourceUid ?? runtime.getDataSourceSrv().getList({ type: "tempo" })[0]?.uid;
 
         if (dataSourceUid !== undefined) {
             this.exploreLink.href = runtime.config.appSubUrl + buildExploreUrl(route.traceId, dataSourceUid);

@@ -844,7 +844,17 @@ export class TraceRenderer {
 
     /** Fits the trace to the canvas width, and scrolls to the first row. */
     private resetView() {
-        this.animateViewTo({ zoomRatio: 1, left: 0, top: this.timeLineHeight });
+        this.animateViewTo(this.fittedView);
+    }
+
+    /** Fits the trace to the canvas width, and scrolls to the first row, without an animation. */
+    public fitTrace() {
+        this.stopViewAnimation();
+        this.applyView(this.fittedView);
+    }
+
+    private get fittedView(): ViewState {
+        return { zoomRatio: 1, left: 0, top: this.timeLineHeight };
     }
 
     private animateViewTo(target: ViewState, durationMs = VIEW_ANIMATION_DURATION_MS) {

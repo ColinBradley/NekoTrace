@@ -1,10 +1,18 @@
-import type { DataFrame, DataQueryResponse, DataSourceApi, GrafanaSpan, KeyValue } from "./grafana.ts";
+import type {
+    DataFrame,
+    DataQueryResponse,
+    DataSourceApi,
+    GrafanaSpan,
+    KeyValue,
+    SpanReference,
+} from "./grafana.ts";
 import {
     SpanKind,
     StatusCode,
     type AttributeValue,
     type SpanData,
     type SpanEvent,
+    type SpanLink,
 } from "../../NekoTrace.Web/scripts/trace-view/types.ts";
 
 /** The parts of a span that Grafana's data frames and its trace view describe in the same way. */
@@ -18,6 +26,7 @@ type SpanDescription = Pick<
     | "statusCode"
     | "statusMessage"
     | "logs"
+    | "references"
 >;
 
 /** A row of a trace's data frame. */
@@ -36,6 +45,8 @@ interface SpanRow extends SpanDescription {
 const SPAN_KINDS_BY_NAME = new Map<string, SpanKind>(
     Object.entries(SpanKind).map(([name, value]) => [name.toLowerCase(), value])
 );
+
+const PARENT_REFERENCE_TYPE = "CHILD_OF";
 
 const MICROSECONDS_PER_MS = 1000;
 
@@ -129,7 +140,7 @@ export function readGrafanaSpans(grafanaSpans: readonly GrafanaSpan[]): SpanData
         // A property descriptor holds the object behind the proxy.
         // That object is a copy that Grafana made for this plugin, not one that Grafana uses itself.
         const span = Object.getOwnPropertyDescriptor(grafanaSpans, index)!.value as GrafanaSpan;
-        const parent = span.references.find(r => r.refType === "CHILD_OF");
+        const parent = span.references?.find(r => r.refType === PARENT_REFERENCE_TYPE);
 
         spans.push(
             createSpan(
@@ -178,7 +189,18 @@ function createSpan(
             time: new Date(log.timestamp / logTimeUnitsPerMs).toISOString(),
             attributes: readAttributes(log.fields),
         })),
+        links: readLinks(description.references),
     };
+}
+
+function readLinks(references: readonly SpanReference[] | null): SpanLink[] {
+    return (references ?? [])
+        .filter(r => r.refType !== PARENT_REFERENCE_TYPE)
+        .map(r => ({
+            traceId: readText(r.traceID) ?? null,
+            spanId: readText(r.spanID) ?? null,
+            attributes: readAttributes(r.tags),
+        }));
 }
 
 function readAttributes(pairs: readonly KeyValue[] | null | undefined): Record<string, AttributeValue> {
