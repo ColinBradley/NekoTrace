@@ -283,7 +283,7 @@ public sealed class TracesRepository : IDisposable
         };
     }
 
-    private static DateTimeOffset TimeFromUnixNano(ulong time) =>
+    internal static DateTimeOffset TimeFromUnixNano(ulong time) =>
         DateTimeOffset.UnixEpoch.AddTicks(Convert.ToInt64(time / 100));
 
     /// <summary>
@@ -313,12 +313,12 @@ public sealed class TracesRepository : IDisposable
         };
     }
 
-    private static IEnumerable<KeyValuePair<string, object?>> ConvertAttributes(
+    internal static IEnumerable<KeyValuePair<string, object?>> ConvertAttributes(
         RepeatedField<KeyValue> attributes
     ) =>
         attributes.Select(e => new KeyValuePair<string, object?>(e.Key, ConvertAnyValue(e.Value)));
 
-    private static Dictionary<string, object?> ToDictionarySafe(
+    internal static Dictionary<string, object?> ToDictionarySafe(
         IEnumerable<KeyValuePair<string, object?>> attributes
     ) =>
         attributes.DistinctBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary();

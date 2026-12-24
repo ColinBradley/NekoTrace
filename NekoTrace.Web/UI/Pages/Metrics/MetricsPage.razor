@@ -4,7 +4,6 @@
 @using Microsoft.AspNetCore.Components.QuickGrid
 @using ApexCharts
 @using NekoTrace.Web.Repositories.Metrics
-@using OpenTelemetry.Proto.Metrics.V1
 
 <PageTitle>
 	Metrics - NekoTrace
@@ -61,10 +60,9 @@
 							IsDefaultSortColumn="true"
 							Context="item">
 				<ChildContent>
-					<a href="@this.Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>() { [nameof(this.MetricName)] = item.Name, [nameof(this.ResourceKey)] = item.Resource.Key.Value })"
+					<a href="@this.Navigation.GetUriWithQueryParameter(nameof(this.MetricId), item.Id)"
 					   class="row-link @(ReferenceEquals(item, selectedMetric) ? "active" : null)"
-					   title="@item.Description"
-					   @onclick="this.MetricLink_Click">
+					   title="@item.Description">
 						@item.Name
 					</a>
 				</ChildContent>
@@ -106,7 +104,7 @@
 					@GetServiceName(selectedMetric)
 				</span>
 
-				<a href="@this.Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>() { [nameof(this.MetricName)] = null, [nameof(this.ResourceKey)] = null })"
+				<a href="@this.Navigation.GetUriWithQueryParameter(nameof(this.MetricId), (string?)null)"
 				   class="button quiet close"
 				   title="Close"
 				   aria-label="Close">
@@ -120,32 +118,37 @@
 
 			<div class="chart">
 				@* Draw no chart until the theme is known, because the theme's arrival re-renders the page. An ApexChart that is re-rendered during its own first render never appears. *@
+				@* The key gives each metric its own chart, because an ApexChart keeps drawing the previous metric when only its series change. *@
 				@if (!this.BrowserTheme.IsKnown)
 				{
 				}
 				else if (selectedMetric is MetricDatapoints metricDatapoints)
 				{
-					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Where(a => a.Value?.HasStringValue is true).Select(a => a.Value.StringValue)));
+					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => a.Value).OfType<string>()));
 
-					<ApexChart Options="this.MetricChartOptions"
+					<ApexChart @key="selectedMetric"
+							   Options="this.MetricChartOptions"
 							   Height="@("100%")"
-							   @ref="this.MetricChart">
+							   @ref="this.Chart"
+							   OnRendered="this.Chart_Rendered">
 
 						@foreach (var dataPoints in dataPointGroups)
 						{
 							<ApexPointSeries Items="dataPoints"
 											 Name="@(dataPoints.Key is "" ? metricDatapoints.Name : dataPoints.Key)"
 											 SeriesType="SeriesType.Line"
-											 XValue="p => DateTimeOffset.FromUnixTimeMilliseconds(Convert.ToInt64(p.TimeUnixNano / 1_000_000))"
-											 YValue="e => e.ValueCase switch { NumberDataPoint.ValueOneofCase.AsInt => Convert.ToDecimal(e.AsInt), _ => Convert.ToDecimal(e.AsDouble) }" />
+											 XValue="p => p.Time"
+											 YValue="p => GetChartValue(p.Value)" />
 						}
 					</ApexChart>
 				}
 				else if (selectedMetric is MetricHistograms metricHistograms)
 				{
-					<ApexChart Options="this.HistogramChartOptions"
+					<ApexChart @key="selectedMetric"
+							   Options="this.HistogramChartOptions"
 							   Height="@("100%")"
-							   @ref="this.HistogramChart">
+							   @ref="this.Chart"
+							   OnRendered="this.Chart_Rendered">
 						@foreach (var (name, items) in GetHistogramSeries(metricHistograms))
 						{
 							<ApexPointSeries Items="items"
