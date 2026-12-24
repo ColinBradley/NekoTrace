@@ -212,7 +212,7 @@ public sealed partial class Home : IDisposable
         {
             await this.InvokeForViewerAsync(this.StateHasChanged);
 
-            await Task.Delay(500);
+            await Task.Delay(REFRESH_INTERVAL_MS);
 
             await this.InvokeForViewerAsync(this.StateHasChanged);
             Interlocked.Exchange(ref mHasPendingRefresh, false);

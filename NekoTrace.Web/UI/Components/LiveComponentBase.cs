@@ -11,6 +11,12 @@ using System.Globalization;
 /// </summary>
 public abstract class LiveComponentBase : ComponentBase
 {
+    /// <summary>
+    /// How long a component waits after a refresh before it refreshes again.
+    /// Telemetry can arrive in many small batches, and this keeps each one from causing a render.
+    /// </summary>
+    protected const int REFRESH_INTERVAL_MS = 500;
+
     private readonly CultureInfo mViewerCulture = CultureInfo.CurrentCulture;
 
     /// <summary>

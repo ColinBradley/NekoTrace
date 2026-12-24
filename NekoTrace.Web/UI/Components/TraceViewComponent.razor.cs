@@ -186,7 +186,7 @@ public sealed partial class TraceViewComponent : IDisposable
 
         await this.InvokeForViewerAsync(this.StateHasChanged);
 
-        await Task.Delay(500);
+        await Task.Delay(REFRESH_INTERVAL_MS);
 
         // The flag is cleared before the check.
         // Otherwise, a change that arrives between the check and the clearing would be missed.
