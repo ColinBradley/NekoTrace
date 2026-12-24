@@ -272,11 +272,21 @@ neko-trace-view .legend {
         text-align: end;
     }
 
-neko-trace-view :is(.events, .links) {
+/* --- The events and the links ---------------------------------------------------------------------- */
+
+neko-trace-view .items {
     display: flex;
     flex-direction: column;
-    gap: .5em;
+    gap: .8em;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
+
+    neko-trace-view .items li {
+        padding-inline-start: .8em;
+        border-inline-start: 3px solid var(--neko-trace-divider-color);
+    }
 
 /* --- The definition lists ------------------------------------------------------------------------- */
 
