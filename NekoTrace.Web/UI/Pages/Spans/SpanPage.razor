@@ -225,7 +225,7 @@
             @foreach (var customColumn in this.EffectiveCustomColumns)
             {
                 <PropertyColumn Title="@customColumn"
-                                Property="@(s => s.TryGetAttributeValue(customColumn))"
+                                Property="@(s => new AttributeCell() { Value = s.TryGetAttributeValue(customColumn) })"
                                 Sortable="true"
                                 Align="Align.Right">
                     <ColumnOptions>
