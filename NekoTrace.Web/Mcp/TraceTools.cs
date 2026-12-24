@@ -223,7 +223,8 @@ public sealed class TraceTools
     [McpServerTool(Name = "get_span")]
     [Description(
         "One span with everything on it — all attributes, all events including exception type, message and "
-        + "stack, its chain of ancestors and its immediate children. Times are UTC."
+        + "stack, all links with the trace id and span id each one points to, its chain of ancestors and its "
+        + "immediate children. Times are UTC."
     )]
     public string GetSpan(
         [Description(

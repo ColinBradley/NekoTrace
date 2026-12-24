@@ -168,7 +168,7 @@ internal static class TextFormatter
     }
 
     /// <summary>
-    /// Renders one span in full, with its attributes and events.
+    /// Renders one span in full, with its attributes, events and links.
     /// It is used for the error samples in the trace summary and for the single span endpoint.
     /// </summary>
     /// <param name="hoisted">
@@ -213,6 +213,18 @@ internal static class TextFormatter
                 .AppendLine();
 
             foreach (var (key, value) in spanEvent.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                text.Append(INDENT).Append(INDENT).Append(key).Append('=').Append(value).AppendLine();
+            }
+        }
+
+        foreach (var link in span.Links)
+        {
+            text.Append(INDENT).Append("link trace=").Append(link.TraceId ?? "(not recorded)")
+                .Append(" span=").Append(link.SpanId ?? "(not recorded)")
+                .AppendLine();
+
+            foreach (var (key, value) in link.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
                 text.Append(INDENT).Append(INDENT).Append(key).Append('=').Append(value).AppendLine();
             }
