@@ -5,9 +5,18 @@ using System.Globalization;
 
 /// <summary>
 /// A component that renders when telemetry arrives, not only when its viewer does something.
+/// Such a component subscribes to its repository's change event itself.
+/// A parent's subscription isn't enough,
+/// because Blazor skips a child when its parameters are simple values that haven't changed.
 /// </summary>
 public abstract class LiveComponentBase : ComponentBase
 {
+    /// <summary>
+    /// How long a component waits after a refresh before it refreshes again.
+    /// Telemetry can arrive in many small batches, and this keeps each one from causing a render.
+    /// </summary>
+    protected const int REFRESH_INTERVAL_MS = 500;
+
     private readonly CultureInfo mViewerCulture = CultureInfo.CurrentCulture;
 
     /// <summary>

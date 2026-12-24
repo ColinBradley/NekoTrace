@@ -7,6 +7,7 @@ using Microsoft.Extensions.Primitives;
 using Microsoft.JSInterop;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Services;
+using NekoTrace.Web.Utilities;
 using System.Collections.Immutable;
 
 public sealed partial class TraceViewComponent : IDisposable
@@ -27,8 +28,23 @@ public sealed partial class TraceViewComponent : IDisposable
         "hiddenAttributeNames",
     ];
 
+    /// <summary>
+    /// The trace that the last render showed, or null when there was no trace to show.
+    /// </summary>
+    private TraceItem? mRenderedTrace;
+
+    /// <summary>
+    /// The spans that the trace had at the last render.
+    /// They are kept separately because <see cref="TraceItem.Spans"/> changes when spans arrive.
+    /// </summary>
+    private ImmutableArray<SpanData> mRenderedSpans;
+
+    /// <summary>
+    /// The spans last sent to the trace viewer. Empty when the page has no viewer.
+    /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
     private DotNetObjectReference<TraceViewComponent>? mSelfReference;
+    private bool mHasPendingRefresh;
 
     [Parameter, EditorRequired]
     public required string TraceId { get; set; }
@@ -57,6 +73,12 @@ public sealed partial class TraceViewComponent : IDisposable
             ? null
             : this.TracesRepo.TryGetTrace(this.TraceId);
 
+    /// <summary>
+    /// Whether the trace has gained spans, or been removed, since the last render.
+    /// </summary>
+    private bool HasTraceChanged =>
+        !ImmutableArrays.IsSameArray(mRenderedSpans, this.Trace?.Spans ?? []);
+
     private string FullViewUri =>
         QueryHelpers.AddQueryString(
             $"traces/{Uri.EscapeDataString(this.TraceId)}",
@@ -77,6 +99,7 @@ public sealed partial class TraceViewComponent : IDisposable
     {
         base.OnInitialized();
 
+        this.TracesRepo.TracesChanged += this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged += this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed += this.StateHasChanged;
     }
@@ -93,23 +116,20 @@ public sealed partial class TraceViewComponent : IDisposable
             mSelfReference = DotNetObjectReference.Create(this);
         }
 
-        var trace = this.Trace;
+        // Uses what the last render saved, because the repository can have changed since then.
+        // A null trace means that the last render put no viewer on the page.
+        var trace = mRenderedTrace;
         if (
             this.TraceModule is null
             || trace is null
             || this.TraceViewElement is null
-            || mClientSpans.Equals(trace.Spans)
+            || ImmutableArrays.IsSameArray(mClientSpans, mRenderedSpans)
         )
         {
-            if (trace is null || this.TraceViewElement is null)
-            {
-                mClientSpans = [];
-            }
-
             return;
         }
 
-        mClientSpans = trace.Spans;
+        mClientSpans = mRenderedSpans;
 
         await this.TraceModule.InvokeVoidAsync(
             "initialize",
@@ -137,7 +157,7 @@ public sealed partial class TraceViewComponent : IDisposable
                         Links = s.Links,
                     }
                 ),
-                MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(trace),
+                MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(mRenderedSpans),
             },
             mSelfReference,
             nameof(this.Navigate)
@@ -156,35 +176,32 @@ public sealed partial class TraceViewComponent : IDisposable
         this.Navigation.NavigateTo(url, replace: true);
     }
 
+    private async void TracesRepo_TracesChanged()
+    {
+        // The event is raised for a change to any trace, so changes to other traces are ignored here.
+        if (!this.HasTraceChanged || Interlocked.Exchange(ref mHasPendingRefresh, true))
+        {
+            return;
+        }
+
+        await this.InvokeForViewerAsync(this.StateHasChanged);
+
+        await Task.Delay(REFRESH_INTERVAL_MS);
+
+        // The flag is cleared before the check.
+        // Otherwise, a change that arrives between the check and the clearing would be missed.
+        Interlocked.Exchange(ref mHasPendingRefresh, false);
+
+        if (this.HasTraceChanged)
+        {
+            await this.InvokeForViewerAsync(this.StateHasChanged);
+        }
+    }
+
     private void Navigation_LocationChanged(object? sender, LocationChangedEventArgs e)
     {
         // Ensure FullViewUri and LinkedTraceHrefTemplate are fresh
         _ = this.InvokeAsync(this.StateHasChanged);
-    }
-
-    /// <summary>The trace view options in the current URL.</summary>
-    private IEnumerable<KeyValuePair<string, StringValues>> GetCurrentOptions()
-    {
-        var query = QueryHelpers.ParseQuery(new Uri(this.Navigation.Uri).Query);
-
-        return sTraceViewOptionParameters
-            .Where(query.ContainsKey)
-            .Select(name => new KeyValuePair<string, StringValues>(name, query[name]));
-    }
-
-    private Dictionary<string, double> GetSpanNameMaxDurations(TraceItem trace)
-    {
-        var maxDurations = new Dictionary<string, double>(StringComparer.Ordinal);
-
-        foreach (var name in trace.Spans.Select(s => s.Name).Distinct(StringComparer.Ordinal))
-        {
-            if (this.TracesRepo.SpanRepositoriesByName.TryGetValue(name, out var spanRepository))
-            {
-                maxDurations[name] = spanRepository.MaxDuration.TotalMilliseconds;
-            }
-        }
-
-        return maxDurations;
     }
 
     private void RemoveButton_Click()
@@ -197,8 +214,54 @@ public sealed partial class TraceViewComponent : IDisposable
         this.TracesRepo.RemoveTrace(this.Trace);
     }
 
+    /// <summary>
+    /// Saves the trace and its current spans for <see cref="OnAfterRenderAsync"/> and
+    /// <see cref="HasTraceChanged"/>, and returns the trace.
+    /// Returns null when there is no trace to show.
+    /// Call this once, at the start of each render.
+    /// </summary>
+    private TraceItem? SnapshotTrace()
+    {
+        mRenderedTrace = this.Trace;
+        mRenderedSpans = mRenderedTrace?.Spans ?? [];
+
+        if (mRenderedTrace is null)
+        {
+            // This render removes the viewer, and a later viewer starts without spans.
+            mClientSpans = [];
+        }
+
+        return mRenderedTrace;
+    }
+
+    /// <summary>The trace view options in the current URL.</summary>
+    private IEnumerable<KeyValuePair<string, StringValues>> GetCurrentOptions()
+    {
+        var query = QueryHelpers.ParseQuery(new Uri(this.Navigation.Uri).Query);
+
+        return sTraceViewOptionParameters
+            .Where(query.ContainsKey)
+            .Select(name => new KeyValuePair<string, StringValues>(name, query[name]));
+    }
+
+    private Dictionary<string, double> GetSpanNameMaxDurations(ImmutableArray<SpanData> spans)
+    {
+        var maxDurations = new Dictionary<string, double>(StringComparer.Ordinal);
+
+        foreach (var name in spans.Select(s => s.Name).Distinct(StringComparer.Ordinal))
+        {
+            if (this.TracesRepo.SpanRepositoriesByName.TryGetValue(name, out var spanRepository))
+            {
+                maxDurations[name] = spanRepository.MaxDuration.TotalMilliseconds;
+            }
+        }
+
+        return maxDurations;
+    }
+
     public void Dispose()
     {
+        this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged -= this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
 

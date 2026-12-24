@@ -41,6 +41,10 @@ export class TraceViewElement extends HTMLElement {
     private controls?: TraceOptionsComponent;
 
     private traceData?: TraceViewData;
+
+    /** Whether traceData has arrived during a drag, and is waiting for the drag to end. */
+    private isTraceWaiting = false;
+
     private options: TraceViewOptions = readOptionsFromUrl();
 
     public connectedCallback() {
@@ -59,6 +63,7 @@ export class TraceViewElement extends HTMLElement {
         this.renderer = undefined;
         this.details = undefined;
         this.controls = undefined;
+        this.isTraceWaiting = false;
     }
 
     public attributeChangedCallback() {
@@ -73,9 +78,19 @@ export class TraceViewElement extends HTMLElement {
 
         this.build();
 
-        this.renderer!.setSpans(value.spans);
+        // New spans for the same trace wait until a drag ends.
+        // Otherwise the drag would move or zoom the view to the wrong place.
+        this.isTraceWaiting = !isDifferentTrace && this.renderer!.isDragging;
 
-        // The zoom and position are kept for the same trace, because it arrives again whenever it gains spans.
+        if (!this.isTraceWaiting) {
+            this.showTrace(value, isDifferentTrace);
+        }
+    }
+
+    private showTrace(trace: TraceViewData, isDifferentTrace: boolean) {
+        this.renderer!.setSpans(trace.spans);
+
+        // The view is reset only for a different trace, because the same trace arrives again whenever it gains spans.
         if (isDifferentTrace) {
             this.renderer!.fitTrace();
         }
@@ -133,6 +148,12 @@ export class TraceViewElement extends HTMLElement {
         this.renderer = new TraceRenderer(this.canvasElement!);
         this.renderer.setSpanColorGroupsChangedCallback(groups => this.details!.setColorGroups(groups));
         this.renderer.setActiveSpanChangedCallback(span => this.details!.setSpan(span));
+        this.renderer.setDragEndedCallback(() => {
+            if (this.isTraceWaiting) {
+                this.isTraceWaiting = false;
+                this.showTrace(this.traceData!, false);
+            }
+        });
         this.renderer.setSelectedSpanChangedCallback(
             span => writeUrlParameter(queryOptionNames.selectedSpanId, span?.id)
         );

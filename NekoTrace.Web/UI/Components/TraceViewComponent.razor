@@ -1,7 +1,8 @@
 ﻿@using NekoTrace.Web.Utilities
+@inherits LiveComponentBase
 
 @{
-    var trace = this.Trace;
+    var trace = this.SnapshotTrace();
     if (trace is null)
     {
         if (!this.IsSmallMode)
