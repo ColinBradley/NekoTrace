@@ -4,6 +4,9 @@ using System.Collections.Immutable;
 
 public sealed record MetricHistogramPoint
 {
+    /// <summary>Identifies the point's series. Points of a metric with equal attributes have equal keys.</summary>
+    public required string SeriesKey { get; init; }
+
     public required Dictionary<string, object?> Attributes { get; init; }
 
     public required DateTimeOffset StartTime { get; init; }

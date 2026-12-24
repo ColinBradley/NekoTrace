@@ -39,15 +39,18 @@ public sealed class MetricsRepository : IDisposable
 
     public ImmutableList<MetricHistograms> Histograms { get; private set; } = [];
 
-    internal MetricResource GetResource(ImmutableDictionary<string, string> attributes)
+    internal MetricResource GetResource(IReadOnlyDictionary<string, object?> attributes)
     {
+        var key = AttributeKey.Create(attributes);
+
         return mResourcesLock.GetOrCreate(
             () =>
-                this.Resources.FirstOrDefault(r => attributes.SequenceEqual(r.Attributes)),
+                this.Resources.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.Ordinal)),
             () =>
             {
                 var resource = new MetricResource()
                 {
+                    Key = key,
                     Attributes = attributes,
                 };
 
@@ -152,18 +155,10 @@ public sealed class MetricsRepository : IDisposable
         foreach (var resourceMetric in request.ResourceMetrics)
         {
             var resource = this.GetResource(
-                (resourceMetric.Resource ?? new Resource()).Attributes.Where(
-                    p =>
-                        p.Value?.HasStringValue is true
-                        && !p.Key.StartsWith(
-                            "telemetry.sdk.",
-                            StringComparison.OrdinalIgnoreCase
-                        )
+                TracesRepository.ToDictionarySafe(
+                    TracesRepository.ConvertAttributes((resourceMetric.Resource ?? new Resource()).Attributes)
+                        .Where(a => !a.Key.StartsWith("telemetry.sdk.", StringComparison.OrdinalIgnoreCase))
                 )
-                // Keep the first value seen for a duplicated key rather than throwing,
-                // which would fail the whole export request.
-                .DistinctBy(p => p.Key, StringComparer.Ordinal)
-                .ToImmutableDictionary(p => p.Key, p => p.Value.StringValue)
             );
 
             foreach (var scopeMetrics in resourceMetric.ScopeMetrics)
@@ -250,23 +245,20 @@ public sealed class MetricsRepository : IDisposable
     {
         // The JSON array keeps the parts apart. Joined as plain text, "ab" and "c" would give the same ID as "a" and "bc".
         var identity = JsonSerializer.SerializeToUtf8Bytes<string[]>(
-            [
-                kind,
-                scopeName,
-                metricName,
-                .. resource.Attributes
-                    .OrderBy(a => a.Key, StringComparer.Ordinal)
-                    .SelectMany(a => new[] { a.Key, a.Value }),
-            ]
+            [kind, scopeName, metricName, resource.Key]
         );
 
         return Convert.ToHexStringLower(SHA256.HashData(identity).AsSpan(0, 16));
     }
 
-    private static MetricNumberPoint ConvertPoint(NumberDataPoint point) =>
-        new()
+    private static MetricNumberPoint ConvertPoint(NumberDataPoint point)
+    {
+        var attributes = TracesRepository.ToDictionarySafe(TracesRepository.ConvertAttributes(point.Attributes));
+
+        return new()
         {
-            Attributes = TracesRepository.ToDictionarySafe(TracesRepository.ConvertAttributes(point.Attributes)),
+            SeriesKey = AttributeKey.Create(attributes),
+            Attributes = attributes,
             StartTime = TracesRepository.TimeFromUnixNano(point.StartTimeUnixNano),
             Time = TracesRepository.TimeFromUnixNano(point.TimeUnixNano),
             Value = point.ValueCase switch
@@ -276,14 +268,20 @@ public sealed class MetricsRepository : IDisposable
                 _ => null,
             },
         };
+    }
 
-    private static MetricHistogramPoint ConvertPoint(HistogramDataPoint point) =>
-        new()
+    private static MetricHistogramPoint ConvertPoint(HistogramDataPoint point)
+    {
+        var attributes = TracesRepository.ToDictionarySafe(TracesRepository.ConvertAttributes(point.Attributes));
+
+        return new()
         {
-            Attributes = TracesRepository.ToDictionarySafe(TracesRepository.ConvertAttributes(point.Attributes)),
+            SeriesKey = AttributeKey.Create(attributes),
+            Attributes = attributes,
             StartTime = TracesRepository.TimeFromUnixNano(point.StartTimeUnixNano),
             Time = TracesRepository.TimeFromUnixNano(point.TimeUnixNano),
             BucketCounts = [.. point.BucketCounts],
             ExplicitBounds = [.. point.ExplicitBounds],
         };
+    }
 }

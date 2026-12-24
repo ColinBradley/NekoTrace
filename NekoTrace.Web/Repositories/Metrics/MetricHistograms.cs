@@ -6,6 +6,9 @@ public sealed class MetricHistograms : MetricItemBase
 {
     private readonly Lock mLock = new();
 
+    /// <summary>
+    /// The points of each series, by <see cref="MetricHistogramPoint.SeriesKey"/> and then by start time.
+    /// </summary>
     public ImmutableDictionary<string, ImmutableDictionary<DateTimeOffset, MetricHistogramPoint>> Histograms { get; private set; } =
         ImmutableDictionary.Create<string, ImmutableDictionary<DateTimeOffset, MetricHistogramPoint>>();
 
@@ -17,15 +20,8 @@ public sealed class MetricHistograms : MetricItemBase
 
             foreach (var newHistogram in histograms)
             {
-                var key = string.Join(
-                    ';',
-                    newHistogram.Attributes
-                        .OrderBy(a => a.Key, StringComparer.Ordinal)
-                        .Select(a => $"{a.Key}:{a.Value as string}")
-                );
-
-                histogramsBuilder[key] =
-                    this.Histograms.TryGetValue(key, out var histogramsByStartTime)
+                histogramsBuilder[newHistogram.SeriesKey] =
+                    histogramsBuilder.TryGetValue(newHistogram.SeriesKey, out var histogramsByStartTime)
                         ? histogramsByStartTime.SetItem(newHistogram.StartTime, newHistogram)
                         : ImmutableDictionary.CreateRange([KeyValuePair.Create(newHistogram.StartTime, newHistogram)]);
             }
