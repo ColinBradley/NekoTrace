@@ -36,7 +36,19 @@ Three .NET projects: `NekoTrace.Web`, `NekoTrace.Cli` and `NekoTrace.Tests` cove
 
 `NekoTrace.Cli` builds `NekoTrace.Cli`, a thin HTTP client over the web app's read API — it references nothing of `NekoTrace.Web` and analyses nothing itself, so a change to the analysis engine reaches it without being touched.
 
-`NekoTrace.Grafana` is a Grafana app plugin that shows Tempo traces in the trace viewer. Its Dockerfile builds an image of `grafana/otel-lgtm` with the plugin added. The plugin compiles its own copy of `NekoTrace.Web/scripts/trace-view/`, so a change to the viewer reaches both hosts and needs checking in both. To try it, build the project, then run the image with `NekoTrace.Grafana/dist` mounted over `/otel-lgtm/grafana/data/plugins-bundled/nekotrace-app`.
+`NekoTrace.Grafana` is a Grafana app plugin that shows Tempo traces in the trace viewer. Its Dockerfile builds an image of `grafana/otel-lgtm` with the plugin added. The plugin compiles its own copy of `NekoTrace.Web/scripts/trace-view/`, so a change to the viewer reaches both hosts and needs checking in both.
+
+To try the plugin, build `NekoTrace.Grafana/NekoTrace.Grafana.csproj`, then run this command from the root of the repository. Replace `LGTM_VERSION` with the version in `NekoTrace.Grafana/Dockerfile`. Stop `NekoTrace.Web` first, because it listens on ports 4317 and 4318 too.
+
+```powershell
+docker run --name nekotrace-grafana --rm -d -p 3000:3000 -p 4317:4317 -p 4318:4318 -e GF_DEFAULT_APP_MODE=development -e GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS=nekotrace-app -v "${PWD}/NekoTrace.Grafana/dist:/otel-lgtm/grafana/data/plugins-bundled/nekotrace-app" -v "${PWD}/NekoTrace.Grafana/provisioning:/otel-lgtm/grafana/conf/provisioning/plugins" grafana/otel-lgtm:LGTM_VERSION
+```
+
+Grafana is then on <http://localhost:3000>, and traces sent to 4317 (gRPC) or 4318 (HTTP) are stored in the container's Tempo.
+
+After each build, run `docker restart nekotrace-grafana` and reload the page. The build deletes and recreates `dist`, and a running container can't see the new folder. Development mode stops the browser from reusing cached scripts, whose URLs only change with the version or commit.
+
+The `docker run` command also works in a cloud development container that has Docker installed. If the Docker daemon isn't running in the cloud container, start it with `dockerd > /tmp/dockerd.log 2>&1 &`.
 
 **Two web hosts, one process.** `Program.cs` builds *two* independent `WebApplication`s on separate `Task`s:
 
