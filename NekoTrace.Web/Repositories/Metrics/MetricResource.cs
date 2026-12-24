@@ -1,15 +1,9 @@
-﻿namespace NekoTrace.Web.Repositories.Metrics;
-
-using System.Collections.Immutable;
+namespace NekoTrace.Web.Repositories.Metrics;
 
 public sealed class MetricResource
 {
-    public MetricResource()
-    {
-        this.Key = new(() => string.Join("; ", this.Attributes?.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}: {p.Value}") ?? []));
-    }
+    /// <summary>Identifies the resource. Resources with equal attributes have equal keys.</summary>
+    public required string Key { get; init; }
 
-    public Lazy<string> Key { get; }
-
-    public required ImmutableDictionary<string, string> Attributes { get; init; }
+    public required IReadOnlyDictionary<string, object?> Attributes { get; init; }
 }

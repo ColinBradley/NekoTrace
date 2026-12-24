@@ -183,7 +183,23 @@ public sealed partial class MetricsPage : IDisposable
         );
 
     private static string? GetServiceName(MetricItemBase metric) =>
-        metric.Resource.Attributes.GetValueOrDefault("service.name");
+        metric.Resource.Attributes.GetValueOrDefault("service.name")?.ToString();
+
+    private static string FormatAttributes(IReadOnlyDictionary<string, object?> attributes) =>
+        string.Join(
+            "; ",
+            attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => $"{a.Key}: {a.Value}")
+        );
+
+    private static string GetNumberSeriesName(MetricDatapoints metric, MetricNumberPoint point)
+    {
+        var name = string.Join(
+            " / ",
+            point.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => a.Value)
+        );
+
+        return name is "" ? metric.Name : name;
+    }
 
     /// <summary>
     /// Converts a value to the type that the chart needs.
@@ -205,7 +221,11 @@ public sealed partial class MetricsPage : IDisposable
         [
             .. metric.Histograms
                 .OrderBy(h => h.Key, StringComparer.Ordinal)
-                .Select(h => (h.Key is "" ? metric.Name : h.Key, GetHistogramItems(h.Value.MaxBy(d => d.Key).Value))),
+                .Select(h => h.Value.MaxBy(d => d.Key).Value)
+                .Select(p => (
+                    p.Attributes.Count is 0 ? metric.Name : FormatAttributes(p.Attributes),
+                    GetHistogramItems(p)
+                )),
         ];
 
         HistogramItem[] usedBuckets =

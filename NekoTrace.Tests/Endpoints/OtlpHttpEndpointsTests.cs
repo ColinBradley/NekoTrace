@@ -374,10 +374,11 @@ public sealed class OtlpHttpEndpointsTests
 
         var resource = Assert.Single(harness.Metrics.Resources);
 
-        Assert.Equal("service.name", Assert.Single(resource.Attributes).Key);
+        Assert.Null(resource.Attributes["on.resource"]);
+        Assert.Equal("checkout", resource.Attributes["service.name"]);
         Assert.Single(Assert.Single(harness.Metrics.Gauges).DataPoints);
         Assert.Single(Assert.Single(harness.Metrics.Sums).DataPoints);
-        Assert.Equal("on.point:", Assert.Single(Assert.Single(harness.Metrics.Histograms).Histograms).Key);
+        Assert.Single(Assert.Single(harness.Metrics.Histograms).Histograms);
     }
 
     /// <summary>An OTLP/JSON export of one span, with whatever id encoding the caller wants to try.</summary>

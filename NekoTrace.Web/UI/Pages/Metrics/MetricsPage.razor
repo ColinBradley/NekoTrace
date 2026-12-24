@@ -83,7 +83,7 @@
 			{
 				<PropertyColumn Title="Resource"
 								Sortable="true"
-								Property="@(m => m.Resource.Key.Value)" />
+								Property="@(m => FormatAttributes(m.Resource.Attributes))" />
 			}
 
 			<PropertyColumn Title="Description"
@@ -124,7 +124,7 @@
 				}
 				else if (selectedMetric is MetricDatapoints metricDatapoints)
 				{
-					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => string.Join(" / ", p.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => a.Value).OfType<string>()));
+					var dataPointGroups = metricDatapoints.DataPoints.GroupBy(p => p.SeriesKey, StringComparer.Ordinal);
 
 					<ApexChart @key="selectedMetric"
 							   Options="this.MetricChartOptions"
@@ -135,7 +135,7 @@
 						@foreach (var dataPoints in dataPointGroups)
 						{
 							<ApexPointSeries Items="dataPoints"
-											 Name="@(dataPoints.Key is "" ? metricDatapoints.Name : dataPoints.Key)"
+											 Name="@GetNumberSeriesName(metricDatapoints, dataPoints.First())"
 											 SeriesType="SeriesType.Line"
 											 XValue="p => p.Time"
 											 YValue="p => GetChartValue(p.Value)" />
