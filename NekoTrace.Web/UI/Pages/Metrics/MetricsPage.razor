@@ -129,7 +129,8 @@
 					<ApexChart @key="selectedMetric"
 							   Options="this.MetricChartOptions"
 							   Height="@("100%")"
-							   @ref="this.MetricChart">
+							   @ref="this.Chart"
+							   OnRendered="this.Chart_Rendered">
 
 						@foreach (var dataPoints in dataPointGroups)
 						{
@@ -146,7 +147,8 @@
 					<ApexChart @key="selectedMetric"
 							   Options="this.HistogramChartOptions"
 							   Height="@("100%")"
-							   @ref="this.HistogramChart">
+							   @ref="this.Chart"
+							   OnRendered="this.Chart_Rendered">
 						@foreach (var (name, items) in GetHistogramSeries(metricHistograms))
 						{
 							<ApexPointSeries Items="items"

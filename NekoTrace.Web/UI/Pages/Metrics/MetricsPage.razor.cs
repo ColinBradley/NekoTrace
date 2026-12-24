@@ -20,8 +20,7 @@ public sealed partial class MetricsPage : IDisposable
 
     private MetricItemBase? mPreviouslySelectedMetric;
 
-    private ApexChart<MetricNumberPoint>? mLastRenderedMetricChart;
-    private ApexChart<HistogramItem>? mLastRenderedHistogramChart;
+    private IApexChartBase? mDrawnChart;
 
     public MetricsPage()
     {
@@ -83,9 +82,7 @@ public sealed partial class MetricsPage : IDisposable
     [SupplyParameterFromQuery]
     public bool? ShowScopeName { get; set; }
 
-    private ApexChart<MetricNumberPoint>? MetricChart { get; set; }
-
-    private ApexChart<HistogramItem>? HistogramChart { get; set; }
+    private IApexChartBase? Chart { get; set; }
 
     private MetricItemBase? SelectedMetric =>
         this.Metrics.FirstOrDefault(m => string.Equals(m.Id, this.MetricId, StringComparison.Ordinal));
@@ -127,23 +124,18 @@ public sealed partial class MetricsPage : IDisposable
 
         mPreviouslySelectedMetric?.Updated += this.Refresh;
 
-        if (mHasPendingRender)
+        // An ApexChart that is told to render before it has first drawn itself stays blank.
+        if (mHasPendingRender && this.Chart is not null && this.Chart == mDrawnChart)
         {
-            if (this.MetricChart is not null && this.MetricChart == mLastRenderedMetricChart)
-            {
-                this.MetricChart.RenderAsync();
-            }
-
-            if (this.HistogramChart is not null && this.HistogramChart == mLastRenderedHistogramChart)
-            {
-                this.HistogramChart.RenderAsync();
-            }
+            this.Chart.RenderAsync();
 
             mHasPendingRender = false;
         }
+    }
 
-        mLastRenderedMetricChart = this.MetricChart;
-        mLastRenderedHistogramChart = this.HistogramChart;
+    private void Chart_Rendered()
+    {
+        mDrawnChart = this.Chart;
     }
 
     private void Refresh()
@@ -151,8 +143,7 @@ public sealed partial class MetricsPage : IDisposable
         _ = this.InvokeForViewerAsync(
             () =>
             {
-                // We might still be waiting on the component to render,
-                // so flag to do this again after a render.
+                // The chart might not have drawn itself yet, so OnAfterRender redraws it once it has.
                 mHasPendingRender = true;
 
                 this.StateHasChanged();
