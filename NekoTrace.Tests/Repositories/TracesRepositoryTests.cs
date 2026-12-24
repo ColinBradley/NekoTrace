@@ -105,6 +105,8 @@ public sealed class TracesRepositoryTests
 
         Assert.Equal(Otlp.ORIGIN, span.StartTime);
         Assert.Equal(Otlp.ORIGIN.AddMilliseconds(250), span.EndTime);
+        Assert.Equal(Otlp.ORIGIN_UNIX_MS, span.StartTimeMs, tolerance: 0.01);
+        Assert.Equal(Otlp.ORIGIN_UNIX_MS + 250, span.EndTimeMs, tolerance: 0.01);
         Assert.Equal(TimeSpan.FromMilliseconds(250), span.Duration);
         Assert.Equal(StatusCode.Error, span.StatusCode);
         Assert.True(Assert.Single(repository.Traces).HasError);
