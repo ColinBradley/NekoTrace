@@ -1962,7 +1962,8 @@ export class TraceRenderer {
             for (const attributeName of this.clockGroupAttributeNames) {
                 const value = span.attributes[attributeName];
 
-                if (value !== undefined) {
+                // An attribute sent without a value is null, and names no clock.
+                if (value !== undefined && value !== null) {
                     clockGroup = attributeName + "=" + value;
                     break;
                 }
