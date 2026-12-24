@@ -78,6 +78,14 @@ export function buildUrlWithParameter(name: string, value: string | undefined): 
     return url.toString();
 }
 
+/** The given trace URL, with a span of that trace selected. */
+export function buildUrlWithSelectedSpan(traceUrl: string, spanId: string): string {
+    const url = new URL(traceUrl, document.baseURI);
+    url.searchParams.set(queryOptionNames.selectedSpanId, spanId);
+
+    return url.toString();
+}
+
 /** A link to the current page with one more value in a pipe separated parameter. */
 export function buildUrlWithAddedFilterValue(name: string, added: string): string {
     const current = new URL(document.URL).searchParams.get(name);

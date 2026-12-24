@@ -18,7 +18,7 @@ export const DEFAULT_SPAN_COLOR_SELECTOR = "otel.library.name";
 
 const SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME = "data-span-color-selector";
 const SPAN_NAME_HREF_ATTRIBUTE_NAME = "data-span-name-href";
-export const SPAN_LINK_HREF_ATTRIBUTE_NAME = "data-span-link-href";
+export const LINKED_TRACE_HREF_ATTRIBUTE_NAME = "data-linked-trace-href";
 
 /**
  * The whole viewer as one element: control bar, flame graph and the detail panel.
@@ -29,7 +29,7 @@ export class TraceViewElement extends HTMLElement {
     static observedAttributes = [
         SPAN_COLOR_SELECTOR_ATTRIBUTE_NAME,
         SPAN_NAME_HREF_ATTRIBUTE_NAME,
-        SPAN_LINK_HREF_ATTRIBUTE_NAME,
+        LINKED_TRACE_HREF_ATTRIBUTE_NAME,
     ];
 
     private controlsElement?: HTMLElement;
@@ -170,7 +170,7 @@ export class TraceViewElement extends HTMLElement {
             expandValues: this.options.expandSpanValues,
             spanColorSelector: this.spanColorSelector,
             spanNameHrefTemplate: this.getAttribute(SPAN_NAME_HREF_ATTRIBUTE_NAME) ?? undefined,
-            spanLinkHrefTemplate: this.getAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME) ?? undefined,
+            linkedTraceHrefTemplate: this.getAttribute(LINKED_TRACE_HREF_ATTRIBUTE_NAME) ?? undefined,
             maxSpanDurationMsByName: this.traceData?.maxSpanDurationMsByName,
         };
     }

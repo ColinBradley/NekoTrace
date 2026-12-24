@@ -64,23 +64,14 @@ public sealed partial class TraceViewComponent : IDisposable
         );
 
     /// <summary>
-    /// The URL of a linked span, with the current view options.
-    /// The viewer replaces {traceId} and {spanId} with the linked span's ids.
+    /// The URL of a linked span's trace, with the current view options except for the selected span.
+    /// The viewer replaces {traceId} with the linked trace's id.
     /// </summary>
-    private string SpanLinkHrefTemplate
-    {
-        get
-        {
-            var uri = QueryHelpers.AddQueryString(
-                "/traces/{traceId}",
-                this.GetCurrentOptions().Where(option => option.Key is not SELECTED_SPAN_ID_PARAMETER)
-            );
-
-            // Added by hand because AddQueryString would escape the braces.
-            return uri + (uri.Contains('?', StringComparison.Ordinal) ? '&' : '?')
-                + SELECTED_SPAN_ID_PARAMETER + "={spanId}";
-        }
-    }
+    private string LinkedTraceHrefTemplate =>
+        QueryHelpers.AddQueryString(
+            "/traces/{traceId}",
+            this.GetCurrentOptions().Where(option => option.Key is not SELECTED_SPAN_ID_PARAMETER)
+        );
 
     protected override void OnInitialized()
     {
@@ -167,7 +158,7 @@ public sealed partial class TraceViewComponent : IDisposable
 
     private void Navigation_LocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        // Ensure FullViewUri and SpanLinkHrefTemplate are fresh
+        // Ensure FullViewUri and LinkedTraceHrefTemplate are fresh
         _ = this.InvokeAsync(this.StateHasChanged);
     }
 
