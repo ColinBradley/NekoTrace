@@ -87,6 +87,23 @@ public sealed class MetricsRepositoryTests
     }
 
     [Fact]
+    public void ProcessMetrics_SharesOneSeriesKeyBetweenTheNumberPointsOfASeries()
+    {
+        using var repository = new MetricsRepository(Fake.Configuration());
+
+        var metric = new Metric() { Name = "requests", Sum = new Sum() };
+        metric.Sum.DataPoints.Add(new NumberDataPoint() { Attributes = { Otlp.Attribute("status", 200) } });
+
+        repository.ProcessMetrics(Request(metric, "scope", sResource));
+        repository.ProcessMetrics(Request(metric, "scope", sResource));
+
+        var points = Assert.Single(repository.Sums).DataPoints;
+
+        Assert.Equal(2, points.Count);
+        Assert.Same(points[0].SeriesKey, points[1].SeriesKey);
+    }
+
+    [Fact]
     public void ProcessMetrics_KeepsMetricsOfDifferentResourcesApart()
     {
         using var repository = new MetricsRepository(Fake.Configuration());

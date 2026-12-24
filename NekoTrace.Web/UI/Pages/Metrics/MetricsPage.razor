@@ -135,7 +135,7 @@
 						@foreach (var dataPoints in dataPointGroups)
 						{
 							<ApexPointSeries Items="dataPoints"
-											 Name="@GetNumberSeriesName(metricDatapoints, dataPoints.First())"
+											 Name="@GetSeriesName(metricDatapoints, dataPoints.First().Attributes)"
 											 SeriesType="SeriesType.Line"
 											 XValue="p => p.Time"
 											 YValue="p => GetChartValue(p.Value)" />

@@ -11,7 +11,8 @@ internal static class AttributeKey
     /// <summary>
     /// Creates a key that is equal for equal attributes, whatever their order.
     /// The type of a value counts, so the string "200" and the number 200 give different keys.
-    /// An integer and a double with the same value give equal keys.
+    /// Values that ingest stores alike give equal keys: an integer and a double with the same value,
+    /// bytes and their base64 text, and a non-finite double and its name.
     /// The key stays the same after NekoTrace restarts.
     /// </summary>
     /// <param name="attributes">
