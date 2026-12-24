@@ -8,6 +8,7 @@ using Microsoft.JSInterop;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.Services;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 public sealed partial class TraceViewComponent : IDisposable
 {
@@ -76,9 +77,7 @@ public sealed partial class TraceViewComponent : IDisposable
     /// Whether the trace has gained spans, or been removed, since the last render.
     /// </summary>
     private bool HasTraceChanged =>
-        // ImmutableArray.Equals checks for the same underlying array, and doesn't compare the spans.
-        // A trace gets a new array whenever it gains spans.
-        !mRenderedSpans.Equals(this.Trace?.Spans ?? []);
+        !IsSameArray(mRenderedSpans, this.Trace?.Spans ?? []);
 
     private string FullViewUri =>
         QueryHelpers.AddQueryString(
@@ -124,7 +123,7 @@ public sealed partial class TraceViewComponent : IDisposable
             this.TraceModule is null
             || trace is null
             || this.TraceViewElement is null
-            || mClientSpans.Equals(mRenderedSpans)
+            || IsSameArray(mClientSpans, mRenderedSpans)
         )
         {
             return;
@@ -259,6 +258,12 @@ public sealed partial class TraceViewComponent : IDisposable
 
         return maxDurations;
     }
+
+    private static bool IsSameArray(ImmutableArray<SpanData> first, ImmutableArray<SpanData> second) =>
+        object.ReferenceEquals(
+            ImmutableCollectionsMarshal.AsArray(first),
+            ImmutableCollectionsMarshal.AsArray(second)
+        );
 
     public void Dispose()
     {
