@@ -197,6 +197,11 @@ internal static class TextFormatter
             text.Append(INDENT).Append("parent: ").Append(parentId).AppendLine();
         }
 
+        if (!string.IsNullOrEmpty(span.TraceState))
+        {
+            text.Append(INDENT).Append("trace state: ").Append(span.TraceState).AppendLine();
+        }
+
         var attributes = hoisted is null
             ? span.Attributes.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             : hoisted.Varying(span);
