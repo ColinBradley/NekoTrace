@@ -70,5 +70,5 @@
 
     <neko-trace-view @ref="this.TraceViewElement"
                      data-span-name-href="/spans/{name}"
-                     data-span-link-href="/traces/{traceId}?@(SELECTED_SPAN_ID_PARAMETER)={spanId}"></neko-trace-view>
+                     data-span-link-href="@this.SpanLinkHrefTemplate"></neko-trace-view>
 </div>
