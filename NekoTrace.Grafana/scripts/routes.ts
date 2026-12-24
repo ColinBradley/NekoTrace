@@ -20,12 +20,12 @@ export function buildTraceUrl(traceId: string, dataSourceUid: string): string {
 }
 
 /**
- * A template for the URL of a linked span on the trace page.
+ * A template for the URL of a linked span's trace on the trace page.
  * The URL keeps the viewer's options from the given query parameters, except for the selected span.
- * The viewer replaces {traceId} and {spanId} with the linked span's ids.
+ * The viewer replaces {traceId} with the linked trace's id.
  * The URL is relative to Grafana's base path.
  */
-export function buildSpanLinkUrlTemplate(dataSourceUid: string, currentParameters: URLSearchParams): string {
+export function buildLinkedTraceUrlTemplate(dataSourceUid: string, currentParameters: URLSearchParams): string {
     const query = new URLSearchParams({ [DATA_SOURCE_PARAMETER]: dataSourceUid });
 
     for (const name of Object.values(queryOptionNames)) {
@@ -36,8 +36,7 @@ export function buildSpanLinkUrlTemplate(dataSourceUid: string, currentParameter
         }
     }
 
-    // The placeholders are added by hand because URLSearchParams would escape their braces.
-    return `${TRACE_PATH_PREFIX}{traceId}?${query}&${queryOptionNames.selectedSpanId}={spanId}`;
+    return `${TRACE_PATH_PREFIX}{traceId}?${query}`;
 }
 
 /** The trace that a URL is for, or undefined when the URL isn't for a trace. */

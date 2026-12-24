@@ -1,13 +1,13 @@
 // Importing index.ts also defines the viewer's custom element, so a type-only import isn't enough.
 import {
     ELEMENT_NAME,
-    SPAN_LINK_HREF_ATTRIBUTE_NAME,
+    LINKED_TRACE_HREF_ATTRIBUTE_NAME,
     type TraceViewElement,
 } from "../../NekoTrace.Web/scripts/trace-view/index.ts";
 import { isDefaultView, setIsDefaultView } from "./defaultView.ts";
 import type { GrafanaData, GrafanaRuntime, GrafanaTheme } from "./grafana.ts";
 import { findKeptSpans } from "./latestTrace.ts";
-import { buildSpanLinkUrlTemplate } from "./routes.ts";
+import { buildLinkedTraceUrlTemplate } from "./routes.ts";
 import { fetchSpans } from "./tempoTrace.ts";
 import { buildThemeStyles } from "./theme.ts";
 import { showTraceSummary } from "./traceSummary.ts";
@@ -144,7 +144,7 @@ export class TraceDisplay {
      */
     public show(traceId: string, spans: SpanData[], dataSourceUid: string): string | undefined {
         this.dataSourceUid = dataSourceUid;
-        this.updateSpanLinkUrls();
+        this.updateLinkedTraceUrl();
 
         this.message.hidden = true;
         this.viewElement.hidden = false;
@@ -165,10 +165,10 @@ export class TraceDisplay {
         showTraceSummary(this.summary, []);
     }
 
-    private readonly window_popstate = () => this.updateSpanLinkUrls();
+    private readonly window_popstate = () => this.updateLinkedTraceUrl();
 
     private readonly window_locationchange = () => {
-        this.updateSpanLinkUrls();
+        this.updateLinkedTraceUrl();
 
         // When Grafana navigates, this event arrives before Grafana has recorded the new location.
         // The microtask runs after Grafana has recorded it.
@@ -198,17 +198,17 @@ export class TraceDisplay {
     }
 
     /** Keeps the viewer's current options in the URLs of span links. */
-    private updateSpanLinkUrls() {
+    private updateLinkedTraceUrl() {
         if (this.dataSourceUid === undefined) {
             return;
         }
 
         const template = this.host.runtime.config.appSubUrl
-            + buildSpanLinkUrlTemplate(this.dataSourceUid, new URLSearchParams(location.search));
+            + buildLinkedTraceUrlTemplate(this.dataSourceUid, new URLSearchParams(location.search));
 
         // Setting the attribute redraws the detail panel, even when the value is the same.
-        if (this.viewElement.getAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME) !== template) {
-            this.viewElement.setAttribute(SPAN_LINK_HREF_ATTRIBUTE_NAME, template);
+        if (this.viewElement.getAttribute(LINKED_TRACE_HREF_ATTRIBUTE_NAME) !== template) {
+            this.viewElement.setAttribute(LINKED_TRACE_HREF_ATTRIBUTE_NAME, template);
         }
     }
 
