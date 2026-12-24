@@ -66,8 +66,7 @@ public sealed record TraceItem : IDisposable
                 long v => v.ToString(CultureInfo.InvariantCulture),
                 int v => v.ToString(CultureInfo.InvariantCulture),
                 double v => v.ToString(CultureInfo.InvariantCulture),
-                // Anything else — an OTLP ArrayValue, a KvlistValue — renders the way the rest of the UI
-                // renders attributes, rather than silently blanking the column.
+                // Arrays and key-value lists are JsonElements, and their text is their JSON.
                 _ => value.ToString(),
             }
             : null;
