@@ -42,7 +42,8 @@ export interface SpanDetailsSettings {
     readonly spanNameHrefTemplate?: string;
 
     /**
-     * The URL of a linked span's trace, with no span selected and with {traceId} standing in for the trace's id.
+     * The URL of a linked span's trace, with no span selected.
+     * {traceId} stands in for the trace's id.
      * The link to the span itself uses the same URL with the span selected.
      * The ids in span links are plain text when the template is unset.
      */
