@@ -17,7 +17,6 @@ export interface SpanLink {
 }
 
 export interface SpanData {
-    /** Must be unique within the trace, because the viewer finds parents and the selected span by id. */
     readonly id: string;
     readonly parentSpanId?: string;
     readonly name: string;
