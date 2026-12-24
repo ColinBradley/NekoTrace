@@ -1,4 +1,4 @@
-import { formatDuration } from "./localValueFormatting.ts";
+import { formatAttributeValue, formatDuration } from "./localValueFormatting.ts";
 import { Minimap, type MinimapArea, type MinimapSelection } from "./minimap.ts";
 import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
@@ -1630,7 +1630,9 @@ export class TraceRenderer {
 
         for (const span of this.spans) {
             const value = span.attributes[this.spanColorSelector];
-            let group = groupsByValue.get(value);
+            // A Map compares arrays and objects by identity, so they are grouped by their text instead.
+            const key = typeof value === "object" && value !== null ? formatAttributeValue(value) : value;
+            let group = groupsByValue.get(key);
 
             if (group === undefined) {
                 const color = this.spanBackgroundColors[groupsByValue.size];
@@ -1648,7 +1650,7 @@ export class TraceRenderer {
                     group = otherGroup;
                 }
 
-                groupsByValue.set(value, group);
+                groupsByValue.set(key, group);
             }
 
             group.spanCount++;

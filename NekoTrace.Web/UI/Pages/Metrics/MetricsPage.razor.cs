@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.QuickGrid;
 using NekoTrace.Web.Repositories.Metrics;
 using NekoTrace.Web.Services;
-using OpenTelemetry.Proto.Metrics.V1;
 using System.Linq;
 
 public sealed partial class MetricsPage : IDisposable
@@ -21,8 +20,7 @@ public sealed partial class MetricsPage : IDisposable
 
     private MetricItemBase? mPreviouslySelectedMetric;
 
-    private ApexChart<NumberDataPoint>? mLastRenderedMetricChart;
-    private ApexChart<HistogramItem>? mLastRenderedHistogramChart;
+    private IApexChartBase? mDrawnChart;
 
     public MetricsPage()
     {
@@ -76,10 +74,7 @@ public sealed partial class MetricsPage : IDisposable
     public required NavigationManager Navigation { get; set; }
 
     [SupplyParameterFromQuery]
-    public string? MetricName { get; set; }
-
-    [SupplyParameterFromQuery]
-    public string? ResourceKey { get; set; }
+    public string? MetricId { get; set; }
 
     [SupplyParameterFromQuery]
     public bool? ShowResource { get; set; }
@@ -87,19 +82,10 @@ public sealed partial class MetricsPage : IDisposable
     [SupplyParameterFromQuery]
     public bool? ShowScopeName { get; set; }
 
-    private ApexChart<NumberDataPoint>? MetricChart { get; set; }
-
-    private ApexChart<HistogramItem>? HistogramChart { get; set; }
+    private IApexChartBase? Chart { get; set; }
 
     private MetricItemBase? SelectedMetric =>
-        this.Metrics.FirstOrDefault(m =>
-            string.Equals(m.Name, this.MetricName, StringComparison.OrdinalIgnoreCase)
-            && (
-                // An empty key is not a missing one: it belongs to the resource that has no attributes.
-                this.ResourceKey == null
-                || string.Equals(m.Resource.Key.Value, this.ResourceKey, StringComparison.OrdinalIgnoreCase)
-            )
-        );
+        this.Metrics.FirstOrDefault(m => string.Equals(m.Id, this.MetricId, StringComparison.Ordinal));
 
     private IQueryable<MetricItemBase> Metrics =>
         this.MetricsRepo.Sums
@@ -111,7 +97,7 @@ public sealed partial class MetricsPage : IDisposable
     private GridSort<MetricItemBase> MetricNameGridSort { get; } =
         GridSort<MetricItemBase>.ByAscending(i => i.Name);
 
-    private ApexChartOptions<NumberDataPoint> MetricChartOptions { get; } = new();
+    private ApexChartOptions<MetricNumberPoint> MetricChartOptions { get; } = new();
 
     private ApexChartOptions<HistogramItem> HistogramChartOptions { get; } = new();
 
@@ -138,23 +124,18 @@ public sealed partial class MetricsPage : IDisposable
 
         mPreviouslySelectedMetric?.Updated += this.Refresh;
 
-        if (mHasPendingRender)
+        // An ApexChart that is told to render before it has first drawn itself stays blank.
+        if (mHasPendingRender && this.Chart is not null && this.Chart == mDrawnChart)
         {
-            if (this.MetricChart is not null && this.MetricChart == mLastRenderedMetricChart)
-            {
-                this.MetricChart.RenderAsync();
-            }
-
-            if (this.HistogramChart is not null && this.HistogramChart == mLastRenderedHistogramChart)
-            {
-                this.HistogramChart.RenderAsync();
-            }
+            this.Chart.RenderAsync();
 
             mHasPendingRender = false;
         }
+    }
 
-        mLastRenderedMetricChart = this.MetricChart;
-        mLastRenderedHistogramChart = this.HistogramChart;
+    private void Chart_Rendered()
+    {
+        mDrawnChart = this.Chart;
     }
 
     private void Refresh()
@@ -162,8 +143,7 @@ public sealed partial class MetricsPage : IDisposable
         _ = this.InvokeForViewerAsync(
             () =>
             {
-                // We might still be waiting on the component to render,
-                // so flag to do this again after a render.
+                // The chart might not have drawn itself yet, so OnAfterRender redraws it once it has.
                 mHasPendingRender = true;
 
                 this.StateHasChanged();
@@ -190,11 +170,6 @@ public sealed partial class MetricsPage : IDisposable
         this.Refresh();
     }
 
-    private async void MetricLink_Click()
-    {
-        this.Refresh();
-    }
-
     private void ShowResource_Change(ChangeEventArgs e) =>
         this.SetOption(nameof(this.ShowResource), e.Value is true);
 
@@ -209,6 +184,15 @@ public sealed partial class MetricsPage : IDisposable
 
     private static string? GetServiceName(MetricItemBase metric) =>
         metric.Resource.Attributes.GetValueOrDefault("service.name");
+
+    /// <summary>
+    /// Converts a value to the type that the chart needs.
+    /// Returns null, which leaves a gap in the line, for a missing value and for one that a decimal can't hold, such as NaN.
+    /// </summary>
+    private static decimal? GetChartValue(double? value) =>
+        value is { } number && Math.Abs(number) < (double)decimal.MaxValue
+            ? (decimal)number
+            : null;
 
     /// <summary>
     /// Gets the latest bucket counts of each of a metric's histograms.
@@ -249,11 +233,10 @@ public sealed partial class MetricsPage : IDisposable
         );
     }
 
-    private static HistogramItem[] GetHistogramItems(HistogramDataPoint histogram)
+    private static HistogramItem[] GetHistogramItems(MetricHistogramPoint histogram)
     {
         var bounds = histogram.ExplicitBounds;
 
-        // There is one more bucket than there are bounds. The last one counts everything above the last bound.
         return
         [
             .. histogram.BucketCounts.Select(
@@ -262,11 +245,11 @@ public sealed partial class MetricsPage : IDisposable
                     {
                         Count = count,
                         Label =
-                            index < bounds.Count
+                            index < bounds.Length
                                 ? $"≤ {bounds[index]}"
-                                : bounds.Count > 0 ? $"> {bounds[^1]}" : "All",
+                                : bounds.Length > 0 ? $"> {bounds[^1]}" : "All",
                         LowerBound = index is 0 ? double.NegativeInfinity : bounds[index - 1],
-                        UpperBound = index < bounds.Count ? bounds[index] : double.PositiveInfinity,
+                        UpperBound = index < bounds.Length ? bounds[index] : double.PositiveInfinity,
                     }
             ),
         ];

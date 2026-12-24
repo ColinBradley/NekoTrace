@@ -85,10 +85,8 @@ internal sealed record AttributeSummary
     /// <summary>
     /// Whether two attribute values count as the same value for hoisting.
     /// The values are compared by type and rendered text, not with <see cref="object.Equals(object?)"/>.
-    /// A value read from a trace file can be a <see cref="System.Text.Json.JsonElement"/>
-    /// (see <c>AttributeValueJsonConverter</c>), and <see cref="System.Text.Json.JsonElement"/> has no value equality.
-    /// With <see cref="object.Equals(object?)"/>,
-    /// two identical OTLP ArrayValues from the same file would never be hoisted.
+    /// Arrays and key-value lists are stored as <see cref="System.Text.Json.JsonElement"/>, which has no value equality.
+    /// With <see cref="object.Equals(object?)"/>, two identical arrays would never be hoisted.
     /// The type check keeps the long <c>1</c> apart from the string <c>"1"</c>,
     /// because the JSON format emits the hoisted value with its type.
     /// </summary>

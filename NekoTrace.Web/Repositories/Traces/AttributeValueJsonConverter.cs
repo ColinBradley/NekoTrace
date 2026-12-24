@@ -32,9 +32,9 @@ internal sealed class AttributeValueJsonConverter : JsonConverter<object?>
             JsonTokenType.Number => reader.TryGetInt64(out var integer)
                 ? (object)integer
                 : reader.GetDouble(),
-            // Arrays and objects come from OTLP's ArrayValue and KvlistValue, which have no CLR equivalent
-            // here to be restored to. Left as a JsonElement, which still renders through ToString.
-            _ => JsonElement.ParseValue(ref reader),
+            // Arrays and objects stay JsonElements, because ingest stores OTLP's ArrayValue and KvlistValue
+            // the same way.
+            _ => AttributeJson.ToElement(JsonElement.ParseValue(ref reader)),
         };
 
     public override void Write(
