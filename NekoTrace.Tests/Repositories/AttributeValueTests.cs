@@ -105,18 +105,36 @@ public sealed class AttributeValueTests
         );
     }
 
-    [Fact]
-    public void ArrayText_IsNotEscaped()
+    [Theory]
+    [InlineData("café & <b>")]
+    [InlineData("🚀")]
+    // An ideographic space, a no-break space, a zero width no-break space and a private use character.
+    [InlineData("東京\u3000太郎\u00A0\uFEFF\uE000")]
+    public void ArrayText_IsNotEscaped(string text)
     {
-        // The last value is a backslash followed by text that looks like an escape.
-        const string OTLP_JSON =
-            """{"arrayValue":{"values":[{"stringValue":"café & <b> 🚀"},{"stringValue":"\\uD83D\\uDE80"}]}}""";
+        AssertArrayText(text, expectedJsonString: text);
+    }
 
-        var span = StoredSpan(OTLP_JSON);
+    [Theory]
+    [InlineData("a\"b", """a\"b""")]
+    [InlineData("a\nb", """a\nb""")]
+    [InlineData("a\u0001b", """a\u0001b""")]
+    // A backslash followed by text that looks like an escape.
+    [InlineData("""\u3000\uD83D\uDE80""", """\\u3000\\uD83D\\uDE80""")]
+    public void ArrayText_KeepsTheEscapesThatJsonNeeds(string text, string expectedJsonString)
+    {
+        AssertArrayText(text, expectedJsonString);
+    }
+
+    private static void AssertArrayText(string text, string expectedJsonString)
+    {
+        var value = new AnyValue() { ArrayValue = new ArrayValue() { Values = { new AnyValue() { StringValue = text } } } };
+
+        var span = StoredSpan(value.ToString());
 
         Assert.All(
             [.. ValuesOf(span), .. ValuesOf(ThroughATraceFile(span))],
-            value => Assert.Equal("""["café & <b> 🚀","\\uD83D\\uDE80"]""", value?.ToString())
+            stored => Assert.Equal($"""["{expectedJsonString}"]""", stored?.ToString())
         );
     }
 

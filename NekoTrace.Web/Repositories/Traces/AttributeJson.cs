@@ -21,23 +21,35 @@ internal static partial class AttributeJson
     /// </summary>
     public static JsonElement ToElement<T>(T value) =>
         JsonElement.Parse(
-            SurrogatePairOrOtherEscape().Replace(JsonSerializer.Serialize(value, sOptions), Unescape)
+            Escape().Replace(JsonSerializer.Serialize(value, sOptions), Unescape)
         );
 
-    private static string Unescape(Match escape) =>
-        escape.Groups["high"].Success
-            ? string.Concat(ParseHex(escape.Groups["high"]), ParseHex(escape.Groups["low"]))
-            : escape.Value;
+    private static string Unescape(Match escape)
+    {
+        var codeUnits = escape.Groups["codeUnit"].Captures;
 
-    private static string ParseHex(Group hex) =>
-        ((char)ushort.Parse(hex.ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToString();
+        return codeUnits.Count is 0
+            ? escape.Value
+            : string.Concat(
+                codeUnits.Select(hex =>
+                    (char)ushort.Parse(hex.ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+                )
+            );
+    }
 
-    // JavaScriptEncoder always escapes characters such as emoji, as a surrogate pair.
+    // JavaScriptEncoder always escapes some characters outside ASCII, such as emoji and the ideographic space.
+    // An emoji is escaped as a surrogate pair, and half a pair is not a character, so it stays escaped.
     // The last alternative consumes every other escape,
-    // so that the second backslash of an escaped backslash is not read as the start of a pair.
+    // so that the second backslash of an escaped backslash is not read as the start of an escape.
     [GeneratedRegex(
-        @"\\(?:u(?<high>D[89AB][0-9A-F]{2})\\u(?<low>D[C-F][0-9A-F]{2})|.)",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant
+        """
+        \\(?:
+            u(?<codeUnit>D[89AB][0-9A-F]{2})\\u(?<codeUnit>D[C-F][0-9A-F]{2})
+            | u(?<codeUnit>(?!00[0-7]|D[89A-F])[0-9A-F]{4})
+            | .
+        )
+        """,
+        RegexOptions.ExplicitCapture | RegexOptions.IgnorePatternWhitespace | RegexOptions.CultureInvariant
     )]
-    private static partial Regex SurrogatePairOrOtherEscape();
+    private static partial Regex Escape();
 }
