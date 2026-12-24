@@ -348,6 +348,10 @@ function createItemList(items: readonly HTMLElement[]): HTMLElement {
     const list = document.createElement("ul");
     list.className = "items";
 
+    // Safari can stop telling screen readers that this is a list, because its CSS removes the bullets.
+    // The explicit role prevents that.
+    list.setAttribute("role", "list");
+
     for (const item of items) {
         const element = document.createElement("li");
         element.append(item);
