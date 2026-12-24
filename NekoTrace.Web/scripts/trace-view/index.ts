@@ -75,7 +75,7 @@ export class TraceViewElement extends HTMLElement {
 
         this.renderer!.setSpans(value.spans);
 
-        // The zoom and position are kept for the same trace, because it arrives again whenever it gains spans.
+        // The view is reset only for a different trace, because the same trace arrives again whenever it gains spans.
         if (isDifferentTrace) {
             this.renderer!.fitTrace();
         }

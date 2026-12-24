@@ -470,8 +470,12 @@ export class TraceRenderer {
             span.parent = this.spansById.get(span.parentSpanId);
         }
 
+        const previousStartMs = this.startMs;
+        const previousDurationMs = this.durationMs;
+
         this.updateClockGroups();
         this.updateSpanTimes();
+        this.keepTimeRange(previousStartMs, previousDurationMs);
         this.arrangeSpans();
         this.updateSpanLocations();
         this.updateSpanColors();
@@ -1070,6 +1074,41 @@ export class TraceRenderer {
 
         animation.from = shift(animation.from);
         animation.to = shift(animation.to);
+    }
+
+    /**
+     * Keeps a zoomed view on the same time range after the trace's start or duration has changed.
+     * A view that shows the whole trace is left alone, so it still shows the whole trace.
+     * The caller must then call updateSpanLocations.
+     */
+    private keepTimeRange(previousStartMs: number, previousDurationMs: number) {
+        const animation = this.viewAnimation;
+        const isWholeTraceShown = (animation?.to.zoomRatio ?? this.zoomRatio) <= 1;
+
+        if (isWholeTraceShown || previousDurationMs <= 0 || this.durationMs <= 0) {
+            return;
+        }
+
+        const zoomScale = this.durationMs / previousDurationMs;
+        const startOffset =
+            (this.startMs - previousStartMs) / previousDurationMs * this.canvasElement.width;
+
+        const convert = (view: ViewState): ViewState => ({
+            zoomRatio: view.zoomRatio * zoomScale,
+            left: view.left + (startOffset * view.zoomRatio),
+            top: view.top,
+        });
+
+        const { zoomRatio, left } =
+            convert({ zoomRatio: this.zoomRatio, left: this.left, top: this.top });
+
+        this.zoomRatio = zoomRatio;
+        this.left = left;
+
+        if (animation !== undefined) {
+            animation.from = convert(animation.from);
+            animation.to = convert(animation.to);
+        }
     }
 
     private readonly canvasElement_resized = (entries: ResizeObserverEntry[]) => {

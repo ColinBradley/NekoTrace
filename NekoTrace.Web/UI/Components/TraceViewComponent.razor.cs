@@ -29,6 +29,7 @@ public sealed partial class TraceViewComponent : IDisposable
 
     private ImmutableArray<SpanData> mClientSpans;
     private DotNetObjectReference<TraceViewComponent>? mSelfReference;
+    private bool mHasPendingRefresh;
 
     [Parameter, EditorRequired]
     public required string TraceId { get; set; }
@@ -56,6 +57,12 @@ public sealed partial class TraceViewComponent : IDisposable
         this.TraceId is null
             ? null
             : this.TracesRepo.TryGetTrace(this.TraceId);
+
+    /// <summary>
+    /// Whether the trace has gained spans, or been removed, since its spans were last sent to the trace viewer.
+    /// </summary>
+    private bool HasTraceChanged =>
+        !mClientSpans.Equals(this.Trace?.Spans ?? []);
 
     private string FullViewUri =>
         QueryHelpers.AddQueryString(
@@ -86,6 +93,7 @@ public sealed partial class TraceViewComponent : IDisposable
     {
         base.OnInitialized();
 
+        this.TracesRepo.TracesChanged += this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged += this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed += this.StateHasChanged;
     }
@@ -165,6 +173,28 @@ public sealed partial class TraceViewComponent : IDisposable
         this.Navigation.NavigateTo(url, replace: true);
     }
 
+    private async void TracesRepo_TracesChanged()
+    {
+        // The event is raised for a change to any trace, so changes to other traces are ignored here.
+        if (!this.HasTraceChanged || Interlocked.Exchange(ref mHasPendingRefresh, true))
+        {
+            return;
+        }
+
+        await this.InvokeForViewerAsync(this.StateHasChanged);
+
+        await Task.Delay(500);
+
+        // The flag is cleared before the check.
+        // Otherwise, a change that arrives between the check and the clearing would be missed.
+        Interlocked.Exchange(ref mHasPendingRefresh, false);
+
+        if (this.HasTraceChanged)
+        {
+            await this.InvokeForViewerAsync(this.StateHasChanged);
+        }
+    }
+
     private void Navigation_LocationChanged(object? sender, LocationChangedEventArgs e)
     {
         // Ensure FullViewUri and SpanLinkHrefTemplate are fresh
@@ -208,6 +238,7 @@ public sealed partial class TraceViewComponent : IDisposable
 
     public void Dispose()
     {
+        this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged -= this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
 

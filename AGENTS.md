@@ -62,10 +62,11 @@ Three rules cut across everything:
 - file-scoped namespaces, `using` directives *inside* the namespace, System directives not sorted first;
 - open brace on a new line; 4 spaces.
 
-The build doesn't enforce these three, so check them yourself:
+The build doesn't enforce these four, so check them yourself:
 
 - never use primary constructors, and give records `required` `init` properties rather than constructor parameters, even small private ones;
 - in a component, methods go after `OnInitialized`, below the fields and properties;
+- a component that reads a repository subscribes to that repository's change event itself. Don't rely on a parent's subscription, because Blazor skips re-rendering a child when its parameters are simple values that haven't changed. `TracesChanged` is raised for a change to any trace. A component that shows one trace therefore checks that its own trace has changed before it renders;
 - handle null for every OTLP sub-message you read, such as `Resource`, `Scope`, `Status` or an attribute's `Value`. An exporter can leave any of them unset, and the compiler won't warn because the generated protobuf code has no nullable annotations.
 
 When an analyzer rule genuinely doesn't apply, suppress it narrowly with `#pragma warning disable CAxxxx` plus the rule name in the comment, matching existing usage. To turn a rule down everywhere, set its severity in `.editorconfig` (which the IDE reads live) rather than adding to `NoWarn`. `WarningsNotAsErrors` in `Directory.Build.props` is the escape hatch if an SDK upgrade lands a new warning mid-flight — don't relax `TreatWarningsAsErrors` itself.

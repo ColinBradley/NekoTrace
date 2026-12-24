@@ -30,6 +30,10 @@ public sealed class TracesRepository : IDisposable
         mTrimTimer = new Timer(this.mTrimTimer_Tick, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
+    /// <summary>
+    /// Raised after a change to any trace, including its removal.
+    /// The event doesn't say which trace changed.
+    /// </summary>
     public event Action? TracesChanged;
 
     public IQueryable<TraceItem> Traces { get; private set; } =
