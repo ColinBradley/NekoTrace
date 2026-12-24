@@ -108,13 +108,15 @@ public sealed class AttributeValueTests
     [Fact]
     public void ArrayText_IsNotEscaped()
     {
-        const string OTLP_JSON = """{"arrayValue":{"values":[{"stringValue":"café & <b>"}]}}""";
+        // The last value is a backslash followed by text that looks like an escape.
+        const string OTLP_JSON =
+            """{"arrayValue":{"values":[{"stringValue":"café & <b> 🚀"},{"stringValue":"\\uD83D\\uDE80"}]}}""";
 
         var span = StoredSpan(OTLP_JSON);
 
         Assert.All(
             [.. ValuesOf(span), .. ValuesOf(ThroughATraceFile(span))],
-            value => Assert.Equal("""["café & <b>"]""", value?.ToString())
+            value => Assert.Equal("""["café & <b> 🚀","\\uD83D\\uDE80"]""", value?.ToString())
         );
     }
 

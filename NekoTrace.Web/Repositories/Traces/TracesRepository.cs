@@ -125,7 +125,8 @@ public sealed class TracesRepository : IDisposable
                                 new("otel.library.name", scope.Name),
                                 new("otel.library.version", scope.Version),
                             ]
-                        );
+                        )
+                        .ToArray();
 
                 foreach (var span in scopeSpan.Spans)
                 {
@@ -304,17 +305,13 @@ public sealed class TracesRepository : IDisposable
             AnyValue.ValueOneofCase.DoubleValue when !double.IsFinite(value.DoubleValue) =>
                 value.DoubleValue.ToString(CultureInfo.InvariantCulture),
             AnyValue.ValueOneofCase.DoubleValue => value.DoubleValue,
-            AnyValue.ValueOneofCase.ArrayValue => ToJsonElement(value.ArrayValue.Values.Select(ConvertAnyValue)),
+            AnyValue.ValueOneofCase.ArrayValue => AttributeJson.ToElement(value.ArrayValue.Values.Select(ConvertAnyValue)),
             AnyValue.ValueOneofCase.KvlistValue =>
-                ToJsonElement(ToDictionarySafe(ConvertAttributes(value.KvlistValue.Values))),
+                AttributeJson.ToElement(ToDictionarySafe(ConvertAttributes(value.KvlistValue.Values))),
             AnyValue.ValueOneofCase.BytesValue => value.BytesValue.ToBase64(),
             _ => throw new Exception("Unknown content"),
         };
     }
-
-    private static JsonElement ToJsonElement<T>(T value) =>
-        // The trace file options make the element's text the same as after a round trip through a file.
-        JsonSerializer.SerializeToElement(value, TraceSerializableData.SerializerOptions);
 
     private static IEnumerable<KeyValuePair<string, object?>> ConvertAttributes(
         RepeatedField<KeyValue> attributes

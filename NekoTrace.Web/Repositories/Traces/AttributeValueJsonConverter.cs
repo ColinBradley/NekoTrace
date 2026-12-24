@@ -34,7 +34,7 @@ internal sealed class AttributeValueJsonConverter : JsonConverter<object?>
                 : reader.GetDouble(),
             // Arrays and objects stay JsonElements, because ingest stores OTLP's ArrayValue and KvlistValue
             // the same way.
-            _ => JsonElement.ParseValue(ref reader),
+            _ => AttributeJson.ToElement(JsonElement.ParseValue(ref reader)),
         };
 
     public override void Write(
