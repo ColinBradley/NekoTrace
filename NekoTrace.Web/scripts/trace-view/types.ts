@@ -1,4 +1,10 @@
-export type AttributeValue = string | number | boolean | null;
+export type AttributeValue =
+    | string
+    | number
+    | boolean
+    | null
+    | readonly AttributeValue[]
+    | { readonly [key: string]: AttributeValue };
 
 export interface SpanEvent {
     readonly name: string;

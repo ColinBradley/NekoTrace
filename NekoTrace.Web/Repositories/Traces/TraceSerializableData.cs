@@ -1,6 +1,7 @@
 namespace NekoTrace.Web.Repositories.Traces;
 
 using System.Collections.Immutable;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 public sealed record TraceSerializableData
@@ -13,6 +14,10 @@ public sealed record TraceSerializableData
     public static JsonSerializerOptions SerializerOptions { get; } =
         new(JsonSerializerDefaults.General)
         {
+            // The default encoder writes characters such as é and & as \u escapes.
+            // The escapes would show in the UI and stop filters from matching,
+            // because both use the JSON text of array and key-value list attributes.
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             Converters = { new AttributeValueJsonConverter(), new SpanLinkJsonConverter() },
         };
 

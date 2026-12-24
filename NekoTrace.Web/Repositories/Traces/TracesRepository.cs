@@ -8,7 +8,9 @@ using OpenTelemetry.Proto.Collector.Trace.V1;
 using OpenTelemetry.Proto.Common.V1;
 using OpenTelemetry.Proto.Resource.V1;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 
 public sealed class TracesRepository : IDisposable
@@ -283,6 +285,13 @@ public sealed class TracesRepository : IDisposable
     private static DateTimeOffset TimeFromUnixNano(ulong time) =>
         DateTimeOffset.UnixEpoch.AddTicks(Convert.ToInt64(time / 100));
 
+    /// <summary>
+    /// Converts an OTLP value to a string, bool, long, double, <see cref="JsonElement"/> or null.
+    /// Null means that the value is unset.
+    /// Arrays and key-value lists become JSON elements.
+    /// Bytes become a base64 string, and NaN and the infinities become strings of their names.
+    /// OpenTelemetry recommends those strings for formats that have no bytes type or non-finite numbers.
+    /// </summary>
     private static object? ConvertAnyValue(AnyValue? value)
     {
         return value?.ValueCase switch
@@ -291,13 +300,21 @@ public sealed class TracesRepository : IDisposable
             AnyValue.ValueOneofCase.StringValue => value.StringValue,
             AnyValue.ValueOneofCase.BoolValue => value.BoolValue,
             AnyValue.ValueOneofCase.IntValue => value.IntValue,
+            // JsonSerializer throws on a double that isn't finite.
+            AnyValue.ValueOneofCase.DoubleValue when !double.IsFinite(value.DoubleValue) =>
+                value.DoubleValue.ToString(CultureInfo.InvariantCulture),
             AnyValue.ValueOneofCase.DoubleValue => value.DoubleValue,
-            AnyValue.ValueOneofCase.ArrayValue => value.ArrayValue,
-            AnyValue.ValueOneofCase.KvlistValue => value.KvlistValue,
-            AnyValue.ValueOneofCase.BytesValue => value.BytesValue,
+            AnyValue.ValueOneofCase.ArrayValue => ToJsonElement(value.ArrayValue.Values.Select(ConvertAnyValue)),
+            AnyValue.ValueOneofCase.KvlistValue =>
+                ToJsonElement(ToDictionarySafe(ConvertAttributes(value.KvlistValue.Values))),
+            AnyValue.ValueOneofCase.BytesValue => value.BytesValue.ToBase64(),
             _ => throw new Exception("Unknown content"),
         };
     }
+
+    private static JsonElement ToJsonElement<T>(T value) =>
+        // The trace file options make the element's text the same as after a round trip through a file.
+        JsonSerializer.SerializeToElement(value, TraceSerializableData.SerializerOptions);
 
     private static IEnumerable<KeyValuePair<string, object?>> ConvertAttributes(
         RepeatedField<KeyValue> attributes

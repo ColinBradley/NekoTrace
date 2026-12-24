@@ -399,6 +399,32 @@ public sealed class TraceFilesControllerTests
     }
 
     [Fact]
+    public async Task Upload_AcceptsArraysSavedAsProtobufMessages()
+    {
+        // Older builds saved an array attribute as the properties of its protobuf message.
+        // Older builds saved a bytes attribute as an array of numbers.
+        const string ARRAY = """{"Values":[{"StringValue":"x","HasStringValue":true,"ValueCase":1}]}""";
+        const string ATTRIBUTES = $$"""{"array":{{ARRAY}},"bytes":[104,105]}""";
+
+        using var repository = Fake.TracesRepository();
+
+        var json = $$"""
+            {
+                "Version": {{TraceSerializableData.LINK_IDS_VERSION}},
+                "Id": "{{Otlp.TRACE_ID}}",
+                "Spans": [{{SpanJson(Otlp.ROOT_SPAN_ID, Otlp.TRACE_ID, attributes: ATTRIBUTES)}}]
+            }
+            """;
+
+        await Upload(repository, Gzip(Encoding.UTF8.GetBytes(json)));
+
+        var span = Assert.Single(Assert.Single(repository.Traces).Spans);
+
+        Assert.Equal(ARRAY, span.Attributes["array"]?.ToString());
+        Assert.Equal("[104,105]", span.Attributes["bytes"]?.ToString());
+    }
+
+    [Fact]
     public async Task Upload_MergesIntoATraceAlreadyBeingCollected()
     {
         // The upload path goes through GetOrAddTrace, so a file for a live trace tops it up.
@@ -543,7 +569,7 @@ public sealed class TraceFilesControllerTests
         return output.ToArray();
     }
 
-    private static string SpanJson(string spanId, string traceId, string links = "[]") =>
+    private static string SpanJson(string spanId, string traceId, string links = "[]", string attributes = "{}") =>
         $$"""
         {
             "Id": "{{spanId}}",
@@ -551,7 +577,7 @@ public sealed class TraceFilesControllerTests
             "ParentSpanId": null,
             "Name": "GET /things",
             "Kind": 1,
-            "Attributes": {},
+            "Attributes": {{attributes}},
             "StartTime": "2026-08-08T12:00:00+00:00",
             "StartTimeMs": 1775000000000,
             "EndTime": "2026-08-08T12:00:00.01+00:00",
