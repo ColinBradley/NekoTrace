@@ -5,6 +5,9 @@ using System.Globalization;
 
 /// <summary>
 /// A component that renders when telemetry arrives, not only when its viewer does something.
+/// Such a component subscribes to its repository's change event itself.
+/// A parent's subscription isn't enough,
+/// because Blazor skips a child when its parameters are simple values that haven't changed.
 /// </summary>
 public abstract class LiveComponentBase : ComponentBase
 {

@@ -76,6 +76,8 @@ public sealed partial class TraceViewComponent : IDisposable
     /// Whether the trace has gained spans, or been removed, since the last render.
     /// </summary>
     private bool HasTraceChanged =>
+        // ImmutableArray.Equals checks for the same underlying array, and doesn't compare the spans.
+        // A trace gets a new array whenever it gains spans.
         !mRenderedSpans.Equals(this.Trace?.Spans ?? []);
 
     private string FullViewUri =>
@@ -175,26 +177,6 @@ public sealed partial class TraceViewComponent : IDisposable
         this.Navigation.NavigateTo(url, replace: true);
     }
 
-    /// <summary>
-    /// Saves the trace and its current spans for <see cref="OnAfterRenderAsync"/> and
-    /// <see cref="HasTraceChanged"/>, and returns the trace.
-    /// Returns null when there is no trace to show.
-    /// Call this once, at the start of each render.
-    /// </summary>
-    private TraceItem? SnapshotTrace()
-    {
-        mRenderedTrace = this.Trace;
-        mRenderedSpans = mRenderedTrace?.Spans ?? [];
-
-        if (mRenderedTrace is null)
-        {
-            // This render removes the viewer, and a later viewer starts without spans.
-            mClientSpans = [];
-        }
-
-        return mRenderedTrace;
-    }
-
     private async void TracesRepo_TracesChanged()
     {
         // The event is raised for a change to any trace, so changes to other traces are ignored here.
@@ -223,6 +205,36 @@ public sealed partial class TraceViewComponent : IDisposable
         _ = this.InvokeAsync(this.StateHasChanged);
     }
 
+    private void RemoveButton_Click()
+    {
+        if (this.Trace is null)
+        {
+            return;
+        }
+
+        this.TracesRepo.RemoveTrace(this.Trace);
+    }
+
+    /// <summary>
+    /// Saves the trace and its current spans for <see cref="OnAfterRenderAsync"/> and
+    /// <see cref="HasTraceChanged"/>, and returns the trace.
+    /// Returns null when there is no trace to show.
+    /// Call this once, at the start of each render.
+    /// </summary>
+    private TraceItem? SnapshotTrace()
+    {
+        mRenderedTrace = this.Trace;
+        mRenderedSpans = mRenderedTrace?.Spans ?? [];
+
+        if (mRenderedTrace is null)
+        {
+            // This render removes the viewer, and a later viewer starts without spans.
+            mClientSpans = [];
+        }
+
+        return mRenderedTrace;
+    }
+
     /// <summary>The trace view options in the current URL.</summary>
     private IEnumerable<KeyValuePair<string, StringValues>> GetCurrentOptions()
     {
@@ -246,16 +258,6 @@ public sealed partial class TraceViewComponent : IDisposable
         }
 
         return maxDurations;
-    }
-
-    private void RemoveButton_Click()
-    {
-        if (this.Trace is null)
-        {
-            return;
-        }
-
-        this.TracesRepo.RemoveTrace(this.Trace);
     }
 
     public void Dispose()
