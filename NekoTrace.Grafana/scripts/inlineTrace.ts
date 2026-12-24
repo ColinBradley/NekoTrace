@@ -46,7 +46,12 @@ export class InlineTrace {
 
         this.display = new TraceDisplay(
             this.container,
-            { data: host.data, runtime: host.runtime, actions: [pageLink, grafanaButton] }
+            {
+                data: host.data,
+                runtime: host.runtime,
+                actions: [pageLink, grafanaButton],
+                isOnPage: () => this.isOnPage,
+            }
         );
     }
 
@@ -54,11 +59,15 @@ export class InlineTrace {
         const spans = readGrafanaSpans(grafanaSpans);
 
         keepTrace(this.host.dataSourceUid, this.host.traceId, spans);
-        this.display.show(spans, this.host.dataSourceUid);
+        this.display.show(this.host.traceId, spans, this.host.dataSourceUid);
     }
 
     public setTheme(theme: GrafanaTheme) {
         this.display.setTheme(theme);
+    }
+
+    private get isOnPage(): boolean {
+        return location.pathname === this.pathname;
     }
 
     public dispose() {
@@ -69,7 +78,7 @@ export class InlineTrace {
         // The microtask runs after Grafana has recorded any new location.
         queueMicrotask(() => {
             // After a move to another page, the options in the URL belong to that page.
-            if (location.pathname === this.pathname) {
+            if (this.isOnPage) {
                 this.host.runtime.locationService.partial(
                     Object.fromEntries(Object.values(queryOptionNames).map(name => [name, null])),
                     true

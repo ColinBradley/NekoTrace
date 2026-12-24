@@ -125,6 +125,8 @@ public sealed partial class TraceViewComponent : IDisposable
             this.TraceViewElement,
             new TraceViewData()
             {
+                TraceId = trace.Id,
+
                 // Use a slim version of spans to reduce the amount of data sent to the browser.
                 // But also because parsing JSON is "slow".
                 Spans = mClientSpans.Select(

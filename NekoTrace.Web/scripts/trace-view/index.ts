@@ -67,11 +67,19 @@ export class TraceViewElement extends HTMLElement {
 
     /** The trace to show. Everything the view knows arrives this way; it fetches nothing for itself. */
     public set trace(value: TraceViewData) {
+        const isDifferentTrace = value.traceId !== this.traceData?.traceId;
+
         this.traceData = value;
 
         this.build();
 
         this.renderer!.setSpans(value.spans);
+
+        // The zoom and position are kept for the same trace, because it arrives again whenever it gains spans.
+        if (isDifferentTrace) {
+            this.renderer!.fitTrace();
+        }
+
         this.details!.setTraceStartMs(this.renderer!.traceStartMs);
         this.details!.setSettings(this.getDetailsSettings());
     }

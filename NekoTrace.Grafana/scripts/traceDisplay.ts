@@ -19,6 +19,9 @@ export interface TraceDisplayHost {
 
     /** Elements for the end of the header, such as a link to another view of the trace. */
     readonly actions: readonly HTMLElement[];
+
+    /** Whether the browser is still on the page that this display is part of. */
+    isOnPage(): boolean;
 }
 
 /**
@@ -34,12 +37,6 @@ export class TraceDisplay {
     private readonly summary = document.createElement("dl");
     private readonly message = document.createElement("div");
     private readonly viewElement = document.createElement(ELEMENT_NAME) as TraceViewElement;
-
-    /**
-     * The URL path that this display's trace was opened at.
-     * The path can change, because the trace page uses the same display when a span link leads to another trace.
-     */
-    private pathname = location.pathname;
 
     private dataSourceUid?: string;
     private theme?: GrafanaTheme;
@@ -98,7 +95,6 @@ export class TraceDisplay {
      */
     public async load(traceId: string, dataSourceUid: string | undefined): Promise<string | undefined> {
         this.loading?.abort();
-        this.pathname = location.pathname;
 
         const loading = this.loading = new AbortController();
 
@@ -114,7 +110,7 @@ export class TraceDisplay {
             const keptSpans = findKeptSpans(dataSourceUid, traceId);
 
             if (keptSpans !== undefined) {
-                return this.show(keptSpans, dataSourceUid);
+                return this.show(traceId, keptSpans, dataSourceUid);
             }
 
             const dataSource = await runtime.getDataSourceSrv().get(dataSourceUid);
@@ -127,7 +123,7 @@ export class TraceDisplay {
                 return undefined;
             }
 
-            return this.show(spans, dataSourceUid);
+            return this.show(traceId, spans, dataSourceUid);
         } catch (error) {
             if (!loading.signal.aborted) {
                 // Grafana's request errors aren't Error instances.
@@ -146,13 +142,13 @@ export class TraceDisplay {
      * Span links open their traces from the same data source.
      * The result is the name of the trace's root span, or undefined when no root span is found.
      */
-    public show(spans: SpanData[], dataSourceUid: string): string | undefined {
+    public show(traceId: string, spans: SpanData[], dataSourceUid: string): string | undefined {
         this.dataSourceUid = dataSourceUid;
         this.updateSpanLinkUrls();
 
         this.message.hidden = true;
         this.viewElement.hidden = false;
-        this.viewElement.trace = { spans };
+        this.viewElement.trace = { traceId, spans };
         showTraceSummary(this.summary, spans);
 
         const spanIds = new Set(spans.map(s => s.id));
@@ -192,7 +188,7 @@ export class TraceDisplay {
         const known = locationService.getLocation();
 
         if (
-            location.pathname !== this.pathname
+            !this.host.isOnPage()
             || location.pathname + location.search === config.appSubUrl + known.pathname + known.search
         ) {
             return;
