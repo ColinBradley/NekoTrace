@@ -44,7 +44,6 @@ public sealed partial class TraceViewComponent : IDisposable
     /// A default value means that the next update has to send every span.
     /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
-    private DotNetObjectReference<TraceViewComponent>? mSelfReference;
     private bool mHasPendingRefresh;
 
     [Parameter, EditorRequired]
@@ -113,8 +112,6 @@ public sealed partial class TraceViewComponent : IDisposable
                 "import",
                 "/js/traceViewInterop.js"
             );
-
-            mSelfReference = DotNetObjectReference.Create(this);
         }
 
         // Uses what the last render saved, because the repository can have changed since then.
@@ -138,9 +135,7 @@ public sealed partial class TraceViewComponent : IDisposable
             await this.TraceModule.InvokeVoidAsync(
                 "initialize",
                 this.TraceViewElement,
-                this.CreateTraceViewData(trace.Id, mRenderedSpans),
-                mSelfReference,
-                nameof(this.Navigate)
+                this.CreateTraceViewData(trace.Id, mRenderedSpans)
             );
 
             return;
@@ -160,23 +155,11 @@ public sealed partial class TraceViewComponent : IDisposable
         {
             // The viewer missed an earlier update.
             // Blazor doesn't resend a JavaScript call that is lost when the connection drops.
-            // The next render sends every span. They aren't sent here,
-            // because the trace or the viewer can have changed during the call.
+            // The next render sends every span.
+            // They aren't sent here, because the trace or the viewer can have changed during the call.
             mClientSpans = default;
             this.StateHasChanged();
         }
-    }
-
-    /// <summary>
-    /// Called after the view has changed the URL, so <see cref="NavigationManager"/> does not go stale.
-    /// </summary>
-    [JSInvokable]
-    // JS interop hands over a string and NavigateTo takes one, so a Uri would only be a parse and back.
-#pragma warning disable CA1054 // URI-like parameters should not be strings
-    public void Navigate(string url)
-#pragma warning restore CA1054
-    {
-        this.Navigation.NavigateTo(url, replace: true);
     }
 
     private async void TracesRepo_TracesChanged()
@@ -302,7 +285,5 @@ public sealed partial class TraceViewComponent : IDisposable
         this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged -= this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
-
-        mSelfReference?.Dispose();
     }
 }
