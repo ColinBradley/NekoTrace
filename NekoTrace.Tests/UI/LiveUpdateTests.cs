@@ -14,6 +14,7 @@ using Xunit;
 
 /// <summary>
 /// Checks that an open page or trace view shows new spans as they arrive.
+/// Also checks that closed ones stop listening for changes.
 /// </summary>
 public sealed class LiveUpdateTests : BunitContext
 {
