@@ -48,9 +48,11 @@ public abstract class LiveComponentBase : ComponentBase
         // Cleared before the render, because the render might miss a change that arrives during it.
         Interlocked.Exchange(ref mHasUnshownChange, false);
 
-        await this.InvokeForViewerAsync(this.StateHasChanged);
+        // ConfigureAwait(false) because the caller can be another viewer's dispatcher, such as when they delete a trace.
+        // Without it, this component's refreshes would wait for that dispatcher.
+        await this.InvokeForViewerAsync(this.StateHasChanged).ConfigureAwait(false);
 
-        await Task.Delay(TimeSpan.FromMilliseconds(REFRESH_INTERVAL_MS), this.TimeProvider);
+        await Task.Delay(TimeSpan.FromMilliseconds(REFRESH_INTERVAL_MS), this.TimeProvider).ConfigureAwait(false);
 
         Interlocked.Exchange(ref mIsThrottled, false);
 

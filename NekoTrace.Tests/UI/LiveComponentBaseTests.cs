@@ -105,6 +105,28 @@ public sealed class LiveComponentBaseTests : BunitContext
     }
 
     [Fact]
+    public void RequestRefresh_DoesNotWaitForTheDispatcherThatRequestedIt()
+    {
+        var component = this.Render<LiveComponent>();
+
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new BlockedSynchronizationContext());
+        try
+        {
+            component.Instance.Change();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        component.Instance.Change();
+        mTime.Advance(sInterval);
+
+        component.WaitForAssertion(() => component.MarkupMatches("Changes: 2"));
+    }
+
+    [Fact]
     public async Task RequestRefresh_RendersInTheCultureThatTheComponentStartedWith()
     {
         var previousCulture = CultureInfo.CurrentCulture;
@@ -131,6 +153,14 @@ public sealed class LiveComponentBaseTests : BunitContext
 
         component.WaitForAssertion(() => component.MarkupMatches("Changes: 1"));
         Assert.Equal("de-DE", component.Instance.RenderedCulture);
+    }
+
+    /// <summary>
+    /// Never runs the work that is posted to it.
+    /// </summary>
+    private sealed class BlockedSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) { }
     }
 
     /// <summary>

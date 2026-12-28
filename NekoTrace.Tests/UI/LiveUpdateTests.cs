@@ -9,6 +9,7 @@ using NekoTrace.Web.Services;
 using NekoTrace.Web.UI.Components;
 using NekoTrace.Web.UI.Pages;
 using NekoTrace.Web.UI.Pages.Spans;
+using System.Reflection;
 using Xunit;
 
 /// <summary>
@@ -83,6 +84,32 @@ public sealed class LiveUpdateTests : BunitContext
 
         view.WaitForAssertion(() => Assert.Contains("2 spans", view.Markup, StringComparison.Ordinal));
         Assert.Equal(renderCount + 1, view.RenderCount);
+    }
+
+    [Fact]
+    public async Task ClosedComponents_StopListeningForChanges()
+    {
+        this.Traces.ProcessTraces(Otlp.Request(Otlp.Span()));
+        this.Render<Home>();
+        this.Render<SpansPage>();
+        this.Render<SpanPage>(parameters => parameters.Add(p => p.SpanName, "span"));
+        this.RenderTraceView();
+        Assert.NotEqual(0, this.GetListenerCount());
+
+        await this.DisposeComponentsAsync();
+
+        Assert.Equal(0, this.GetListenerCount());
+    }
+
+    private int GetListenerCount()
+    {
+        // C# stores an event's handlers in a private field of the same name.
+        var field = typeof(TracesRepository).GetField(
+            nameof(TracesRepository.TracesChanged),
+            BindingFlags.Instance | BindingFlags.NonPublic
+        );
+
+        return ((Action?)field!.GetValue(this.Traces))?.GetInvocationList().Length ?? 0;
     }
 
     private IRenderedComponent<TraceViewComponent> RenderTraceView() =>
