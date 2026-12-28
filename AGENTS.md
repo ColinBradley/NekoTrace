@@ -22,7 +22,7 @@ The CLI needs the web app already running, since all it does is call it. `NekoTr
 dotnet test NekoTrace.slnx
 ```
 
-Verification is `dotnet build` (warnings are meaningful, see below) plus `dotnet test`. The tests cover little of the Blazor UI and none of the gRPC services, so a change to either still wants the app run and telemetry pushed at it.
+Verification is `dotnet build` (warnings are meaningful, see below) plus `dotnet test`. The tests cover little of the Blazor UI and none of the gRPC services. After a change to either, also run the app and send telemetry to it.
 
 `TestTraces/` is gitignored, so it is often absent — but when sample traces exist locally, that is where they are: downloaded `.json.gz` trace files, useful for exercising the upload path (`POST /api/trace-files`) against real data rather than synthesised spans. Files saved by older builds can carry base64 ids instead of hex, which makes them worth keeping around.
 

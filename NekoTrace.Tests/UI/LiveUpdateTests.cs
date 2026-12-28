@@ -12,7 +12,7 @@ using NekoTrace.Web.UI.Pages.Spans;
 using Xunit;
 
 /// <summary>
-/// Checks that each component that shows traces renders the spans that arrive while it is open.
+/// Checks that an open page or trace view shows new spans as they arrive.
 /// </summary>
 public sealed class LiveUpdateTests : BunitContext
 {

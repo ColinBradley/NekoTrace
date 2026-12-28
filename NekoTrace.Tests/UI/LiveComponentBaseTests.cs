@@ -81,7 +81,7 @@ public sealed class LiveComponentBaseTests : BunitContext
         mTime.Advance(sInterval);
         mTime.Advance(sInterval);
 
-        // This change is rendered without another advance, so the interval is over.
+        // The clock doesn't advance again, so this change only renders if the throttle has been lifted.
         component.Instance.Change();
         component.WaitForAssertion(() => component.MarkupMatches("Changes: 2"));
 

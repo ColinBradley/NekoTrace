@@ -5,9 +5,11 @@ using System.Globalization;
 
 /// <summary>
 /// A component that renders when telemetry arrives, not only when its viewer does something.
-/// Such a component subscribes to its repository's change event itself, and calls <see cref="RequestRefresh"/>.
+/// Such a component subscribes to its repository's change event itself.
 /// A parent's subscription isn't enough,
 /// because Blazor skips a child when its parameters are simple values that haven't changed.
+/// The event handler calls <see cref="RequestRefresh"/>,
+/// or <see cref="InvokeForViewerAsync"/> when it has to do more than render.
 /// </summary>
 public abstract class LiveComponentBase : ComponentBase
 {
@@ -26,14 +28,16 @@ public abstract class LiveComponentBase : ComponentBase
     public required TimeProvider TimeProvider { get; set; }
 
     /// <summary>
-    /// Renders the component immediately, or once <see cref="REFRESH_INTERVAL_MS"/> has passed since the last refresh.
-    /// Several requests in that time cause one render.
-    /// Any thread can call this.
+    /// Renders the component to show new telemetry, at most once every <see cref="REFRESH_INTERVAL_MS"/>.
+    /// The render is immediate if that interval has passed since the last refresh.
+    /// Otherwise, it happens when the interval ends, and all requests made until then share it.
+    /// Any thread can call this method.
     /// </summary>
     protected async void RequestRefresh()
     {
-        // This is set before the throttle is checked, and the throttle is lifted before this is read below.
-        // In any other order, a request that arrives as the interval ends could be lost.
+        // Records the change before checking the throttle.
+        // The code after the delay lifts the throttle before checking for a recorded change.
+        // If either order were swapped, a request that arrives as the interval ends could be lost.
         Volatile.Write(ref mHasUnshownChange, true);
 
         if (Interlocked.Exchange(ref mIsThrottled, true))
