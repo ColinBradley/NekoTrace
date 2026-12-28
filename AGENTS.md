@@ -53,7 +53,7 @@ The `docker run` command also works in a cloud development container that has Do
 **Two web hosts, one process.** `Program.cs` builds *two* independent `WebApplication`s on separate `Task`s:
 
 - the **collector app** — gRPC services (`GrpcServices/`) on port 4317 and the OTLP/HTTP endpoints of `Endpoints/OtlpHttpEndpoints.cs` (`/v1/traces`, `/v1/metrics`) on 4318, accepting both protobuf and JSON bodies;
-- the **web app** — Blazor Server UI + `Controllers/` on port 8347.
+- the **web app** — Blazor Server UI + `Controllers/` on port 8347. `WebAppFactory.cs` registers its services and maps its endpoints.
 
 `TracesRepository` and `MetricsRepository` are shared between both.
 
