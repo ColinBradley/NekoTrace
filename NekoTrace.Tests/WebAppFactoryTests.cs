@@ -60,10 +60,9 @@ public sealed class WebAppFactoryTests : IAsyncLifetime
             options.ValidateOnBuild = true;
         });
 
-        // Keeps the app from using the encryption keys in the user's profile.
+        // Keeps the app away from the encryption keys in the user's profile.
         builder.Services.AddDataProtection()
-            .UseEphemeralDataProtectionProvider()
-            .DisableAutomaticKeyGeneration();
+            .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "test-keys")));
 
         builder.Logging.ClearProviders();
 
