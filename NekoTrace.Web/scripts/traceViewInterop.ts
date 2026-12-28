@@ -30,6 +30,7 @@ window.addEventListener("locationchange", () => {
     Blazor.navigateTo(location.href, { replaceHistoryEntry: true });
 });
 
+// Keeps lastReportedUrl correct after the back and forward buttons.
 // Blazor follows the back and forward buttons itself, and they don't raise locationchange.
 window.addEventListener("popstate", () => {
     lastReportedUrl = location.href;
