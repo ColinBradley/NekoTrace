@@ -25,8 +25,6 @@ public sealed partial class SpanPage : IDisposable
     // away when the zone arrives rather than only when the text changes.
     private string? mParsedTimesTimeZoneId;
 
-    private bool mHasPendingRefresh;
-
     [Inject]
     public required TracesRepository TracesRepo { get; set; }
 
@@ -205,21 +203,8 @@ public sealed partial class SpanPage : IDisposable
     {
         base.OnInitialized();
 
-        this.TracesRepo.TracesChanged += this.TracesRepo_TracesChanged;
+        this.TracesRepo.TracesChanged += this.RequestRefresh;
         this.BrowserTimeZone.Changed += this.StateHasChanged;
-    }
-
-    private async void TracesRepo_TracesChanged()
-    {
-        if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
-        {
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-
-            await Task.Delay(REFRESH_INTERVAL_MS);
-
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-            Interlocked.Exchange(ref mHasPendingRefresh, false);
-        }
     }
 
     private void DurationMinimum_Change(ChangeEventArgs e)
@@ -357,7 +342,7 @@ public sealed partial class SpanPage : IDisposable
 
     public void Dispose()
     {
-        this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
+        this.TracesRepo.TracesChanged -= this.RequestRefresh;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
     }
 }

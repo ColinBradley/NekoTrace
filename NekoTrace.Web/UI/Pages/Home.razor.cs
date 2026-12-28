@@ -17,8 +17,6 @@ public sealed partial class Home : IDisposable
     private TraceFilter mCurrentFilter = TraceFilter.Empty;
     private string? mCurrentFilterCacheKey;
 
-    private bool mHasPendingRefresh;
-
     [Inject]
     public required TracesRepository TracesRepo { get; set; }
 
@@ -202,21 +200,8 @@ public sealed partial class Home : IDisposable
     {
         base.OnInitialized();
 
-        this.TracesRepo.TracesChanged += this.TracesRepo_TracesChanged;
+        this.TracesRepo.TracesChanged += this.RequestRefresh;
         this.BrowserTimeZone.Changed += this.StateHasChanged;
-    }
-
-    private async void TracesRepo_TracesChanged()
-    {
-        if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
-        {
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-
-            await Task.Delay(REFRESH_INTERVAL_MS);
-
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-            Interlocked.Exchange(ref mHasPendingRefresh, false);
-        }
     }
 
     private void DurationMinimum_Change(ChangeEventArgs e)
@@ -353,7 +338,7 @@ public sealed partial class Home : IDisposable
 
     public void Dispose()
     {
-        this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
+        this.TracesRepo.TracesChanged -= this.RequestRefresh;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
     }
 }
