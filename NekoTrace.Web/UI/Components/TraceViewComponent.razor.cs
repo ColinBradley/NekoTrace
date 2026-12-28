@@ -40,7 +40,8 @@ public sealed partial class TraceViewComponent : IDisposable
     private ImmutableArray<SpanData> mRenderedSpans;
 
     /// <summary>
-    /// The spans last sent to the trace viewer. Empty when the page has no viewer.
+    /// The spans of the current trace that have been sent to the trace viewer.
+    /// A default value means that the next update has to send every span.
     /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
     private DotNetObjectReference<TraceViewComponent>? mSelfReference;
@@ -129,39 +130,41 @@ public sealed partial class TraceViewComponent : IDisposable
             return;
         }
 
+        var previousSpans = mClientSpans;
         mClientSpans = mRenderedSpans;
 
-        await this.TraceModule.InvokeVoidAsync(
-            "initialize",
-            this.TraceViewElement,
-            new TraceViewData()
-            {
-                TraceId = trace.Id,
+        if (previousSpans.IsDefault)
+        {
+            await this.TraceModule.InvokeVoidAsync(
+                "initialize",
+                this.TraceViewElement,
+                this.CreateTraceViewData(trace.Id, mRenderedSpans),
+                mSelfReference,
+                nameof(this.Navigate)
+            );
 
-                // Use a slim version of spans to reduce the amount of data sent to the browser.
-                // But also because parsing JSON is "slow".
-                Spans = mClientSpans.Select(
-                    s =>
-                    new SpanDataSlim()
-                    {
-                        Id = s.Id,
-                        ParentSpanId = s.ParentSpanId,
-                        Name = s.Name,
-                        Kind = s.Kind,
-                        Attributes = s.Attributes,
-                        StartTimeMs = s.StartTimeMs,
-                        EndTimeMs = s.EndTimeMs,
-                        StatusCode = s.StatusCode,
-                        StatusMessage = s.StatusMessage,
-                        Events = s.Events,
-                        Links = s.Links,
-                    }
-                ),
-                MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(mRenderedSpans),
-            },
-            mSelfReference,
-            nameof(this.Navigate)
+            return;
+        }
+
+        var wasAdded = await this.TraceModule.InvokeAsync<bool>(
+            "addSpans",
+            this.TraceViewElement,
+            this.CreateTraceViewData(
+                trace.Id,
+                mRenderedSpans.Except<SpanData>(previousSpans, ReferenceEqualityComparer.Instance)
+            ),
+            previousSpans.Length
         );
+
+        if (!wasAdded)
+        {
+            // The viewer missed an earlier update.
+            // Blazor doesn't resend a JavaScript call that is lost when the connection drops.
+            // The next render sends every span. They aren't sent here,
+            // because the trace or the viewer can have changed during the call.
+            mClientSpans = default;
+            this.StateHasChanged();
+        }
     }
 
     /// <summary>
@@ -222,16 +225,19 @@ public sealed partial class TraceViewComponent : IDisposable
     /// </summary>
     private TraceItem? SnapshotTrace()
     {
-        mRenderedTrace = this.Trace;
-        mRenderedSpans = mRenderedTrace?.Spans ?? [];
+        var trace = this.Trace;
 
-        if (mRenderedTrace is null)
+        if (!object.ReferenceEquals(trace, mRenderedTrace))
         {
-            // This render removes the viewer, and a later viewer starts without spans.
-            mClientSpans = [];
+            // The next update has to send every span, because the viewer has none of the new trace's spans.
+            // When there is no trace, this render removes the viewer, and a later viewer starts without spans.
+            mClientSpans = default;
         }
 
-        return mRenderedTrace;
+        mRenderedTrace = trace;
+        mRenderedSpans = trace?.Spans ?? [];
+
+        return trace;
     }
 
     /// <summary>The trace view options in the current URL.</summary>
@@ -243,6 +249,38 @@ public sealed partial class TraceViewComponent : IDisposable
             .Where(query.ContainsKey)
             .Select(name => new KeyValuePair<string, StringValues>(name, query[name]));
     }
+
+    /// <summary>
+    /// Creates the data that sends <paramref name="spans"/> to the trace viewer.
+    /// The spans can be only some of the trace's spans.
+    /// <see cref="TraceViewData.MaxSpanDurationMsByName"/> still covers every span name in the trace,
+    /// because each update replaces all of the viewer's durations.
+    /// </summary>
+    private TraceViewData CreateTraceViewData(string traceId, IEnumerable<SpanData> spans) =>
+        new()
+        {
+            TraceId = traceId,
+
+            // Sends a slim version of each span, so that the browser has less JSON to download and parse.
+            Spans = spans.Select(
+                s =>
+                new SpanDataSlim()
+                {
+                    Id = s.Id,
+                    ParentSpanId = s.ParentSpanId,
+                    Name = s.Name,
+                    Kind = s.Kind,
+                    Attributes = s.Attributes,
+                    StartTimeMs = s.StartTimeMs,
+                    EndTimeMs = s.EndTimeMs,
+                    StatusCode = s.StatusCode,
+                    StatusMessage = s.StatusMessage,
+                    Events = s.Events,
+                    Links = s.Links,
+                }
+            ),
+            MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(mRenderedSpans),
+        };
 
     private Dictionary<string, double> GetSpanNameMaxDurations(ImmutableArray<SpanData> spans)
     {

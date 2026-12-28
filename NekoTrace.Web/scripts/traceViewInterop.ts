@@ -14,7 +14,7 @@ let reportUrlChanged: ((url: string) => void) | undefined;
 let lastReportedUrl = location.href;
 
 /*
- * Registered once for the page, not inside initialize, which runs again every time the trace gains spans.
+ * Registered once for the page, not inside initialize, because initialize can run more than once.
  *
  * NavigationManager keeps its own idea of the current URL, and a stale one means every link the surrounding
  * page builds is built from the wrong place.
@@ -40,4 +40,29 @@ export function initialize(
     lastReportedUrl = location.href;
 
     element.trace = trace;
+}
+
+/**
+ * Adds the update's spans to the element's trace, and replaces the rest of the trace's data.
+ * previousSpanCount is the number of spans that the element should already have.
+ * Returns false, and changes nothing, when the element has a different trace, no trace, or a different number of spans.
+ * The caller then has to send every span with initialize.
+ */
+export function addSpans(
+    element: TraceViewElement,
+    update: TraceViewData,
+    previousSpanCount: number
+): boolean {
+    const current = element.trace;
+
+    if (current?.traceId !== update.traceId || current.spans.length !== previousSpanCount) {
+        return false;
+    }
+
+    element.trace = {
+        ...update,
+        spans: [...current.spans, ...update.spans].sort((a, b) => a.startTimeMs - b.startTimeMs),
+    };
+
+    return true;
 }
