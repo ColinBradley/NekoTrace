@@ -43,7 +43,6 @@ public sealed partial class TraceViewComponent : IDisposable
     /// The spans last sent to the trace viewer. Empty when the page has no viewer.
     /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
-    private DotNetObjectReference<TraceViewComponent>? mSelfReference;
 
     [Parameter, EditorRequired]
     public required string TraceId { get; set; }
@@ -111,8 +110,6 @@ public sealed partial class TraceViewComponent : IDisposable
                 "import",
                 "/js/traceViewInterop.js"
             );
-
-            mSelfReference = DotNetObjectReference.Create(this);
         }
 
         // Uses what the last render saved, because the repository can have changed since then.
@@ -157,22 +154,8 @@ public sealed partial class TraceViewComponent : IDisposable
                     }
                 ),
                 MaxSpanDurationMsByName = this.GetSpanNameMaxDurations(mRenderedSpans),
-            },
-            mSelfReference,
-            nameof(this.Navigate)
+            }
         );
-    }
-
-    /// <summary>
-    /// Called after the view has changed the URL, so <see cref="NavigationManager"/> does not go stale.
-    /// </summary>
-    [JSInvokable]
-    // JS interop hands over a string and NavigateTo takes one, so a Uri would only be a parse and back.
-#pragma warning disable CA1054 // URI-like parameters should not be strings
-    public void Navigate(string url)
-#pragma warning restore CA1054
-    {
-        this.Navigation.NavigateTo(url, replace: true);
     }
 
     private void TracesRepo_TracesChanged()
@@ -250,7 +233,5 @@ public sealed partial class TraceViewComponent : IDisposable
         this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
         this.Navigation.LocationChanged -= this.Navigation_LocationChanged;
         this.BrowserTimeZone.Changed -= this.StateHasChanged;
-
-        mSelfReference?.Dispose();
     }
 }

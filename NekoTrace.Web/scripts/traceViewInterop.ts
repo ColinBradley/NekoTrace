@@ -6,37 +6,31 @@ import { TraceViewElement, type TraceViewData } from "./trace-view/index.ts";
  * import from outside it - that is what keeps it liftable into a package of its own.
  */
 
-interface DotNetObjectReference {
-    invokeMethodAsync(methodName: string, ...args: unknown[]): Promise<void>;
-}
+declare const Blazor: {
+    navigateTo(url: string, options: { replaceHistoryEntry: boolean }): void;
+};
 
-let reportUrlChanged: ((url: string) => void) | undefined;
 let lastReportedUrl = location.href;
 
 /*
- * Registered once for the page, not inside initialize, which runs again every time the trace gains spans.
+ * Tells Blazor about each URL that the trace view writes. Otherwise, NavigationManager would keep the old URL,
+ * and the page would build its links from it.
  *
- * NavigationManager keeps its own idea of the current URL, and a stale one means every link the surrounding
- * page builds is built from the wrong place.
+ * Don't call NavigationManager.NavigateTo from .NET instead. It writes the URL in the browser after a round trip,
+ * which undoes any change made in the meantime.
  */
 window.addEventListener("locationchange", () => {
-    // NavigateTo writes the entry again, which lands back here.
+    // Blazor.navigateTo writes the entry again, which lands back here.
     if (location.href === lastReportedUrl) {
         return;
     }
 
     lastReportedUrl = location.href;
 
-    reportUrlChanged?.(location.href);
+    Blazor.navigateTo(location.href, { replaceHistoryEntry: true });
 });
 
-export function initialize(
-    element: TraceViewElement,
-    trace: TraceViewData,
-    navigateCallback: DotNetObjectReference,
-    navigateMethodName: string
-) {
-    reportUrlChanged = url => void navigateCallback.invokeMethodAsync(navigateMethodName, url);
+export function initialize(element: TraceViewElement, trace: TraceViewData) {
     lastReportedUrl = location.href;
 
     element.trace = trace;

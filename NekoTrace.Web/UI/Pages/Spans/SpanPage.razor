@@ -103,7 +103,7 @@
         <QuickGrid Items="filteredSpans.AsQueryable()"
                    Virtualize="true"
                    Theme="dark"
-                   ItemKey="t => t.Id"
+                   ItemKey="s => (s.TraceId, s.Id)"
                    ItemSize="28"
                    style="@this.TracesGridStyle">
 
