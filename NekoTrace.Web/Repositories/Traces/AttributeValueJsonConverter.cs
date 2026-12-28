@@ -1,5 +1,6 @@
 namespace NekoTrace.Web.Repositories.Traces;
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -46,6 +47,14 @@ internal sealed class AttributeValueJsonConverter : JsonConverter<object?>
         if (value is null)
         {
             writer.WriteNullValue();
+
+            return;
+        }
+
+        // JsonSerializer writes the double 2.0 as 2, which Read would return as a long.
+        if (value is double number && double.IsInteger(number))
+        {
+            writer.WriteRawValue(number.ToString("F1", CultureInfo.InvariantCulture));
 
             return;
         }
