@@ -30,8 +30,39 @@ window.addEventListener("locationchange", () => {
     Blazor.navigateTo(location.href, { replaceHistoryEntry: true });
 });
 
+// Keeps lastReportedUrl correct after the back and forward buttons.
+// Blazor follows the back and forward buttons itself, and they don't raise locationchange.
+window.addEventListener("popstate", () => {
+    lastReportedUrl = location.href;
+});
+
 export function initialize(element: TraceViewElement, trace: TraceViewData) {
     lastReportedUrl = location.href;
 
     element.trace = trace;
+}
+
+/**
+ * Adds the update's spans to the element's trace, and replaces the rest of the trace's data.
+ * previousSpanCount is the number of spans that the element should already have.
+ * Returns false, and changes nothing, when the element has a different trace, no trace, or a different number of spans.
+ * The caller then has to send every span with initialize.
+ */
+export function addSpans(
+    element: TraceViewElement,
+    update: TraceViewData,
+    previousSpanCount: number
+): boolean {
+    const current = element.trace;
+
+    if (current?.traceId !== update.traceId || current.spans.length !== previousSpanCount) {
+        return false;
+    }
+
+    element.trace = {
+        ...update,
+        spans: [...current.spans, ...update.spans].sort((a, b) => a.startTimeMs - b.startTimeMs),
+    };
+
+    return true;
 }

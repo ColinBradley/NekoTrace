@@ -1,7 +1,8 @@
 namespace NekoTrace.Web.Repositories.Traces;
 
 /// <summary>
-/// Everything the trace view is given.
+/// The data sent to the trace viewer in one update.
+/// <see cref="Spans"/> holds either every span of the trace or only the new ones.
 /// </summary>
 public sealed record TraceViewData
 {
