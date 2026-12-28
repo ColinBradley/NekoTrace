@@ -45,7 +45,8 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         this.Receive(Otlp.Span(name: "first", durationMs: 10));
         this.RenderTraceView();
 
-        // Raises the first span's max duration without adding that span name to the update.
+        // Raises the max duration of the name "first".
+        // The update below has no span with that name, but it still has to include the new duration.
         this.Receive(Otlp.Span(traceId: Otlp.OTHER_TRACE_ID, name: "first", durationMs: 30));
         this.Receive(Otlp.Span(spanId: Otlp.CHILD_SPAN_ID, name: "second", durationMs: 20));
 
@@ -91,7 +92,7 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     }
 
     [Fact]
-    public void ResendingARemovedTrace_SendsEverySpan()
+    public void RemovedTraceReceivedAgain_SendsEverySpan()
     {
         this.Receive(Otlp.Span());
         var view = this.RenderTraceView();
@@ -111,12 +112,13 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     }
 
     [Fact]
-    public void ResendingARemovedTrace_SendsEverySpanWhenTheRemovalWasNeverRendered()
+    public void RemovedTraceReceivedAgain_SendsEverySpanWhenTheRemovalWasNeverRendered()
     {
         this.Receive(Otlp.Span());
         var view = this.RenderTraceView();
 
-        // Renders immediately, so the changes below wait for the end of the refresh interval and share a render.
+        // The component renders this span immediately, which starts a refresh interval.
+        // The changes below wait for the end of that interval and share a render.
         this.Traces.ProcessTraces(Otlp.Request(Otlp.Span(spanId: Otlp.CHILD_SPAN_ID)));
         this.WaitForSends(fullSends: 1, newSpanSends: 1);
         var renderCount = view.RenderCount;
@@ -152,6 +154,44 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         this.AssertNewSpansSent(previousSpanCount: 2, EARLIEST_SPAN_ID);
     }
 
+    [Fact]
+    public void LiveUpdate_SendsOnlyTheNewSpansWhileThePreviousUpdateIsPending()
+    {
+        this.Receive(Otlp.Span());
+        this.RenderTraceView();
+
+        this.SetUpPendingAddSpans();
+        this.Receive(Otlp.Span(spanId: Otlp.CHILD_SPAN_ID, startMs: 1));
+        this.WaitForSends(fullSends: 1, newSpanSends: 1);
+
+        this.Receive(Otlp.Span(spanId: EARLIEST_SPAN_ID, startMs: -1));
+        this.WaitForSends(fullSends: 1, newSpanSends: 2);
+        this.AssertNewSpansSent(previousSpanCount: 2, EARLIEST_SPAN_ID);
+    }
+
+    [Fact]
+    public void LostUpdate_IsFollowedByEverySpanOfATraceSwitchedToMeanwhile()
+    {
+        this.Receive(Otlp.Span(), Otlp.Span(traceId: Otlp.OTHER_TRACE_ID));
+        var view = this.RenderTraceView();
+
+        var addSpans = this.SetUpPendingAddSpans();
+        this.Receive(Otlp.Span(spanId: Otlp.CHILD_SPAN_ID, startMs: 1));
+        view.Render(parameters => parameters.Add(p => p.TraceId, Otlp.OTHER_TRACE_ID));
+        this.WaitForSends(fullSends: 2, newSpanSends: 1);
+
+        addSpans.SetResult(false);
+
+        this.WaitForSends(fullSends: 3, newSpanSends: 1);
+        this.AssertEverySpanSent(Otlp.OTHER_TRACE_ID, Otlp.ROOT_SPAN_ID);
+    }
+
+    /// <summary>
+    /// Makes calls to addSpans wait until the test sets a result on the returned handler.
+    /// </summary>
+    private JSRuntimeInvocationHandler<bool> SetUpPendingAddSpans() =>
+        this.ViewerModule.Setup<bool>("addSpans", _ => true);
+
     /// <summary>
     /// Adds the spans to the repository, then ends the refresh interval.
     /// The component has either rendered them already or renders them when the interval ends.
@@ -167,10 +207,12 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
 
     /// <summary>
     /// Waits until the component has called each viewer function the given number of times in total.
+    /// Fails the test if it hasn't after a few seconds, or if it has called one of them more often.
     /// </summary>
     private void WaitForSends(int fullSends, int newSpanSends)
     {
-        // Polls because bUnit's WaitForAssertion only checks as the component renders, and the sends come after that.
+        // Polls because the component sends spans after it renders.
+        // bUnit's WaitForAssertion only checks when it is called and during each render, so it can miss a send.
         SpinWait.SpinUntil(
             () => (this.FullSends.Count, this.NewSpanSends.Count) == (fullSends, newSpanSends),
             TimeSpan.FromSeconds(5)
@@ -180,7 +222,7 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     }
 
     /// <summary>
-    /// Checks the contents of the latest full send.
+    /// Checks the contents of the latest call to initialize, which sends every span.
     /// </summary>
     private void AssertEverySpanSent(string traceId, params string[] spanIds)
     {
@@ -191,7 +233,7 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     }
 
     /// <summary>
-    /// Checks the contents of the latest send of new spans.
+    /// Checks the contents of the latest call to addSpans, which sends only new spans.
     /// </summary>
     private void AssertNewSpansSent(int previousSpanCount, params string[] spanIds)
     {

@@ -38,9 +38,8 @@ public abstract class TelemetryUITestBase : BunitContext
 
     protected JSRuntimeInvocationHandler<bool> AddSpansHandler { get; }
 
-    // Private protected because TracesRepository's members that tests call are internal.
-    private protected TracesRepository Traces => this.Services.GetRequiredService<TracesRepository>();
+    protected TracesRepository Traces => this.Services.GetRequiredService<TracesRepository>();
 
-    private protected IRenderedComponent<TraceViewComponent> RenderTraceView() =>
+    protected IRenderedComponent<TraceViewComponent> RenderTraceView() =>
         this.Render<TraceViewComponent>(parameters => parameters.Add(p => p.TraceId, Otlp.TRACE_ID));
 }
