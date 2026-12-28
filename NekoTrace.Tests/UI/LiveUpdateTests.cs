@@ -22,6 +22,11 @@ public sealed class LiveUpdateTests : BunitContext
     {
         this.JSInterop.Mode = JSRuntimeMode.Loose;
 
+        // The loose mode's default answer is false, which would tell the component that the viewer missed an update.
+        var viewerModule = this.JSInterop.SetupModule("/js/traceViewInterop.js");
+        viewerModule.Mode = JSRuntimeMode.Loose;
+        viewerModule.Setup<bool>("addSpans", _ => true).SetResult(true);
+
         this.Services.AddHttpContextAccessor();
         this.Services.AddScoped<BrowserTimeZone>();
         this.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
