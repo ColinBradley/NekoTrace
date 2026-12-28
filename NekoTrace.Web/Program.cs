@@ -95,6 +95,7 @@ var webAppTask = Task.Run(async () =>
     webAppBuilder.Services.AddSingleton(traces);
     webAppBuilder.Services.AddSingleton(metrics);
     webAppBuilder.Services.AddSingleton<TraceViews>();
+    webAppBuilder.Services.AddSingleton(TimeProvider.System);
 
     webAppBuilder.Services.AddApexCharts();
     webAppBuilder.Services.AddHttpContextAccessor();

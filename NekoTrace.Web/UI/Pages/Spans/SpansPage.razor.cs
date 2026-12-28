@@ -19,8 +19,6 @@ public sealed partial class SpansPage : IDisposable
     private AttributeMatcher mSpanAttributeFilter = AttributeMatcher.Empty;
     private string? mSpanAttributeFilterRaw;
 
-    private bool mHasPendingRefresh;
-
     [Inject]
     public required TracesRepository TracesRepo { get; set; }
 
@@ -207,20 +205,7 @@ public sealed partial class SpansPage : IDisposable
     {
         base.OnInitialized();
 
-        this.TracesRepo.TracesChanged += this.TracesRepo_TracesChanged;
-    }
-
-    private async void TracesRepo_TracesChanged()
-    {
-        if (!Interlocked.Exchange(ref mHasPendingRefresh, true))
-        {
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-
-            await Task.Delay(REFRESH_INTERVAL_MS);
-
-            await this.InvokeForViewerAsync(this.StateHasChanged);
-            Interlocked.Exchange(ref mHasPendingRefresh, false);
-        }
+        this.TracesRepo.TracesChanged += this.RequestRefresh;
     }
 
     private void DurationMinimum_Change(ChangeEventArgs e)
@@ -296,6 +281,6 @@ public sealed partial class SpansPage : IDisposable
 
     public void Dispose()
     {
-        this.TracesRepo.TracesChanged -= this.TracesRepo_TracesChanged;
+        this.TracesRepo.TracesChanged -= this.RequestRefresh;
     }
 }

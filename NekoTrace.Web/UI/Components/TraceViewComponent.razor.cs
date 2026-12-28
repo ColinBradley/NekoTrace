@@ -44,7 +44,6 @@ public sealed partial class TraceViewComponent : IDisposable
     /// A default value means that the next update has to send every span.
     /// </summary>
     private ImmutableArray<SpanData> mClientSpans;
-    private bool mHasPendingRefresh;
 
     [Parameter, EditorRequired]
     public required string TraceId { get; set; }
@@ -162,25 +161,12 @@ public sealed partial class TraceViewComponent : IDisposable
         }
     }
 
-    private async void TracesRepo_TracesChanged()
+    private void TracesRepo_TracesChanged()
     {
         // The event is raised for a change to any trace, so changes to other traces are ignored here.
-        if (!this.HasTraceChanged || Interlocked.Exchange(ref mHasPendingRefresh, true))
-        {
-            return;
-        }
-
-        await this.InvokeForViewerAsync(this.StateHasChanged);
-
-        await Task.Delay(REFRESH_INTERVAL_MS);
-
-        // The flag is cleared before the check.
-        // Otherwise, a change that arrives between the check and the clearing would be missed.
-        Interlocked.Exchange(ref mHasPendingRefresh, false);
-
         if (this.HasTraceChanged)
         {
-            await this.InvokeForViewerAsync(this.StateHasChanged);
+            this.RequestRefresh();
         }
     }
 
