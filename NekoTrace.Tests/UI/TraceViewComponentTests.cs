@@ -19,23 +19,44 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     private static readonly TimeSpan sRefreshInterval =
         TimeSpan.FromMilliseconds(LiveComponentBase.REFRESH_INTERVAL_MS);
 
-    /// <summary>The stored properties of a span that the trace viewer doesn't receive.</summary>
-    private static readonly string[] sNotSent =
-    [
+    /// <summary>The properties of <see cref="SpanData"/> that aren't sent with each span.</summary>
+    private static readonly HashSet<string> sNotSent = new(StringComparer.Ordinal)
+    {
+        // TraceViewData has the trace id once for all of its spans.
         nameof(SpanData.TraceId),
-        // The viewer receives StartTimeMs and EndTimeMs instead.
+        // The viewer uses StartTimeMs and EndTimeMs instead of these.
         nameof(SpanData.StartTime),
         nameof(SpanData.EndTime),
+        nameof(SpanData.Duration),
+        nameof(SpanData.DurationText),
+        // The viewer doesn't show the trace state.
         nameof(SpanData.TraceState),
-    ];
+    };
+
+    public static TheoryData<string> SpanPropertyNames =>
+        [.. typeof(SpanData).GetProperties().Select(property => property.Name)];
 
     private IReadOnlyList<JSRuntimeInvocation> FullSends => this.ViewerModule.Invocations["initialize"];
 
     private IReadOnlyList<JSRuntimeInvocation> NewSpanSends => this.ViewerModule.Invocations["addSpans"];
 
-    [Fact]
-    public void Render_SendsEveryStoredPropertyOfASpanExceptTheOnesListedAsNotSent()
+    [Theory]
+    [MemberData(nameof(SpanPropertyNames))]
+    public void Render_SendsTheSpanPropertyUnlessItIsListedAsNotSent(string propertyName)
     {
+        var sentProperty = typeof(SpanDataSlim).GetProperty(propertyName);
+
+        if (sNotSent.Contains(propertyName))
+        {
+            Assert.True(sentProperty is null, $"{propertyName} is sent, so remove it from {nameof(sNotSent)}.");
+            return;
+        }
+
+        Assert.True(
+            sentProperty is not null,
+            $"{propertyName} isn't sent. Add it to {nameof(SpanDataSlim)}, or to {nameof(sNotSent)}."
+        );
+
         var span = Otlp.Span(
             spanId: Otlp.CHILD_SPAN_ID,
             parentSpanId: Otlp.ROOT_SPAN_ID,
@@ -50,35 +71,20 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         span.Events.Add(new Event() { Name = "sample event" });
         span.Links.Add(new Link() { SpanId = Otlp.Bytes(EARLIEST_SPAN_ID) });
 
-        this.Receive(span);
+        this.Receive(span, Otlp.Span(traceId: Otlp.OTHER_TRACE_ID));
         this.RenderTraceView();
         this.WaitForSends(fullSends: 1, newSpanSends: 0);
 
-        var stored = Assert.Single(this.Traces.TryGetTrace(Otlp.TRACE_ID)!.Spans);
-        var sent = Assert.Single(GetData(this.FullSends[0]).Spans);
-        var plainSpan = Fake.Span();
+        var storedProperty = typeof(SpanData).GetProperty(propertyName)!;
+        var storedValue = storedProperty.GetValue(this.GetOnlySpan(Otlp.TRACE_ID));
+        var plainValue = storedProperty.GetValue(this.GetOnlySpan(Otlp.OTHER_TRACE_ID));
+        var sentValue = sentProperty.GetValue(Assert.Single(GetData(this.FullSends[0]).Spans));
 
-        // The properties without a setter are computed from the others.
-        var storedProperties = typeof(SpanData).GetProperties().Where(property => property.CanWrite);
+        // An empty value could match even if the component never copied the property.
+        // If this fails for a new property, set that property on the span above.
+        Assert.NotEqual(plainValue, storedValue);
 
-        // If this fails for a new property of SpanData, add the property to SpanDataSlim or to sNotSent.
-        Assert.Equal(
-            storedProperties.Select(property => property.Name).Except(sNotSent).Order(),
-            typeof(SpanDataSlim).GetProperties().Select(property => property.Name).Order()
-        );
-        Assert.All(
-            storedProperties.ExceptBy(sNotSent, property => property.Name),
-            property =>
-            {
-                var value = property.GetValue(stored);
-
-                // An empty value would match even if the component never copied the property.
-                // If this fails for a new property, give the span above a value for it.
-                Assert.NotEqual(property.GetValue(plainSpan), value);
-
-                Assert.Equal(value, typeof(SpanDataSlim).GetProperty(property.Name)!.GetValue(sent));
-            }
-        );
+        Assert.Equal(storedValue, sentValue);
     }
 
     [Fact]
@@ -261,6 +267,9 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         this.Traces.ProcessTraces(Otlp.Request(spans));
         this.Time.Advance(sRefreshInterval);
     }
+
+    private SpanData GetOnlySpan(string traceId) =>
+        Assert.Single(this.Traces.TryGetTrace(traceId)!.Spans);
 
     private void RemoveTrace() =>
         this.Traces.RemoveTrace(this.Traces.TryGetTrace(Otlp.TRACE_ID)!);
