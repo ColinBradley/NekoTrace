@@ -108,4 +108,6 @@ var webAppTask = Task.Run(async () =>
 
 _ = traceDiskWriter.Start();
 
-await Task.WhenAny(collectorAppTask, webAppTask);
+// The second await rethrows the exception of an app that failed.
+// Without it, the process would exit with code 0 and report nothing.
+await await Task.WhenAny(collectorAppTask, webAppTask);
