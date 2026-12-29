@@ -19,8 +19,7 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     private static readonly TimeSpan sRefreshInterval =
         TimeSpan.FromMilliseconds(LiveComponentBase.REFRESH_INTERVAL_MS);
 
-    /// <summary>The properties of <see cref="SpanData"/> that aren't sent with each span.</summary>
-    private static readonly HashSet<string> sNotSent = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> sNotSentSpanDataProperties = new(StringComparer.Ordinal)
     {
         // TraceViewData has the trace id once for all of its spans.
         nameof(SpanData.TraceId),
@@ -33,7 +32,7 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         nameof(SpanData.TraceState),
     };
 
-    public static TheoryData<string> SpanPropertyNames =>
+    public static TheoryData<string> SpanDataPropertyNames =>
         [.. typeof(SpanData).GetProperties().Select(property => property.Name)];
 
     private IReadOnlyList<JSRuntimeInvocation> FullSends => this.ViewerModule.Invocations["initialize"];
@@ -41,20 +40,23 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     private IReadOnlyList<JSRuntimeInvocation> NewSpanSends => this.ViewerModule.Invocations["addSpans"];
 
     [Theory]
-    [MemberData(nameof(SpanPropertyNames))]
+    [MemberData(nameof(SpanDataPropertyNames))]
     public void Render_SendsTheSpanPropertyUnlessItIsListedAsNotSent(string propertyName)
     {
         var sentProperty = typeof(SpanDataSlim).GetProperty(propertyName);
 
-        if (sNotSent.Contains(propertyName))
+        if (sNotSentSpanDataProperties.Contains(propertyName))
         {
-            Assert.True(sentProperty is null, $"{propertyName} is sent, so remove it from {nameof(sNotSent)}.");
+            Assert.True(
+                sentProperty is null,
+                $"{propertyName} is sent, so remove it from {nameof(sNotSentSpanDataProperties)}."
+            );
             return;
         }
 
         Assert.True(
             sentProperty is not null,
-            $"{propertyName} isn't sent. Add it to {nameof(SpanDataSlim)}, or to {nameof(sNotSent)}."
+            $"{propertyName} isn't sent. Add it to {nameof(SpanDataSlim)}, or to {nameof(sNotSentSpanDataProperties)}."
         );
 
         var span = Otlp.Span(
