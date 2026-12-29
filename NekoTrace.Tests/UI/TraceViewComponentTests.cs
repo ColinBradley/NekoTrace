@@ -5,10 +5,12 @@ using NekoTrace.Tests.TestData;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.UI.Components;
 using Xunit;
+using static OpenTelemetry.Proto.Trace.V1.Span.Types;
+using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 using OtlpSpan = OpenTelemetry.Proto.Trace.V1.Span;
 
 /// <summary>
-/// Checks which spans the component sends to the trace viewer in the browser.
+/// Checks what the component sends to the trace viewer in the browser.
 /// </summary>
 public sealed class TraceViewComponentTests : TelemetryUITestBase
 {
@@ -17,9 +19,75 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     private static readonly TimeSpan sRefreshInterval =
         TimeSpan.FromMilliseconds(LiveComponentBase.REFRESH_INTERVAL_MS);
 
+    private static readonly HashSet<string> sNotSentSpanDataProperties = new(StringComparer.Ordinal)
+    {
+        // TraceViewData has the trace id once for all of its spans.
+        nameof(SpanData.TraceId),
+        // The viewer uses StartTimeMs and EndTimeMs instead of these.
+        nameof(SpanData.StartTime),
+        nameof(SpanData.EndTime),
+        nameof(SpanData.Duration),
+        nameof(SpanData.DurationText),
+        // The viewer doesn't show the trace state.
+        nameof(SpanData.TraceState),
+    };
+
+    public static TheoryData<string> SpanDataPropertyNames =>
+        [.. typeof(SpanData).GetProperties().Select(property => property.Name)];
+
     private IReadOnlyList<JSRuntimeInvocation> FullSends => this.ViewerModule.Invocations["initialize"];
 
     private IReadOnlyList<JSRuntimeInvocation> NewSpanSends => this.ViewerModule.Invocations["addSpans"];
+
+    [Theory]
+    [MemberData(nameof(SpanDataPropertyNames))]
+    public void Render_SendsTheSpanPropertyUnlessItIsListedAsNotSent(string propertyName)
+    {
+        var sentProperty = typeof(SpanDataSlim).GetProperty(propertyName);
+
+        if (sNotSentSpanDataProperties.Contains(propertyName))
+        {
+            Assert.True(
+                sentProperty is null,
+                $"{propertyName} is sent, so remove it from {nameof(sNotSentSpanDataProperties)}."
+            );
+            return;
+        }
+
+        Assert.True(
+            sentProperty is not null,
+            $"{propertyName} isn't sent. Add it to {nameof(SpanDataSlim)}, or to {nameof(sNotSentSpanDataProperties)}."
+        );
+
+        var span = Otlp.Span(
+            spanId: Otlp.CHILD_SPAN_ID,
+            parentSpanId: Otlp.ROOT_SPAN_ID,
+            name: "sample span",
+            startMs: 5,
+            durationMs: 20,
+            status: StatusCode.Error,
+            kind: SpanKind.Producer
+        );
+        span.Status.Message = "sample status message";
+        span.Attributes.Add(Otlp.Attribute("span.key", "span value"));
+        span.Events.Add(new Event() { Name = "sample event" });
+        span.Links.Add(new Link() { SpanId = Otlp.Bytes(EARLIEST_SPAN_ID) });
+
+        this.Receive(span, Otlp.Span(traceId: Otlp.OTHER_TRACE_ID));
+        this.RenderTraceView();
+        this.WaitForSends(fullSends: 1, newSpanSends: 0);
+
+        var storedProperty = typeof(SpanData).GetProperty(propertyName)!;
+        var storedValue = storedProperty.GetValue(this.GetOnlySpan(Otlp.TRACE_ID));
+        var plainValue = storedProperty.GetValue(this.GetOnlySpan(Otlp.OTHER_TRACE_ID));
+        var sentValue = sentProperty.GetValue(Assert.Single(GetData(this.FullSends[0]).Spans));
+
+        // An empty value could match even if the component never copied the property.
+        // If this fails for a new property, set that property on the span above.
+        Assert.NotEqual(plainValue, storedValue);
+
+        Assert.Equal(storedValue, sentValue);
+    }
 
     [Fact]
     public void LiveUpdate_SendsOnlyTheNewSpans()
@@ -201,6 +269,9 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
         this.Traces.ProcessTraces(Otlp.Request(spans));
         this.Time.Advance(sRefreshInterval);
     }
+
+    private SpanData GetOnlySpan(string traceId) =>
+        Assert.Single(this.Traces.TryGetTrace(traceId)!.Spans);
 
     private void RemoveTrace() =>
         this.Traces.RemoveTrace(this.Traces.TryGetTrace(Otlp.TRACE_ID)!);
