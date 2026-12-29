@@ -20,6 +20,9 @@ Console.WriteLine($"Config path: {configFilePath}\n");
 var webAppBuilder = WebApplication.CreateBuilder(args);
 webAppBuilder.Configuration.AddJsonFile(configFilePath, optional: true, reloadOnChange: true);
 webAppBuilder.Configuration.AddUserSecrets<Program>(optional: true, reloadOnChange: true);
+// CreateBuilder already added the command line, but the files above override it.
+// Adding it again makes it win.
+webAppBuilder.Configuration.AddCommandLine(args);
 
 var nekoTraceConfigurationSection = webAppBuilder.Configuration.GetSection("NekoTrace");
 webAppBuilder.Services.Configure<NekoTraceConfiguration>(nekoTraceConfigurationSection);
@@ -108,4 +111,19 @@ var webAppTask = Task.Run(async () =>
 
 _ = traceDiskWriter.Start();
 
-await Task.WhenAny(collectorAppTask, webAppTask);
+#pragma warning disable CA1031 // Do not catch general exception types
+try
+{
+    // The second await rethrows the exception of an app that failed.
+    await await Task.WhenAny(collectorAppTask, webAppTask);
+
+    return 0;
+}
+catch (Exception ex)
+{
+    // An unhandled exception would abort the process, which looks like a segmentation fault (exit code 139) in Docker.
+    await Console.Error.WriteLineAsync(ex.ToString());
+
+    return 1;
+}
+#pragma warning restore CA1031
