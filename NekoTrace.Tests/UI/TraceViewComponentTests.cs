@@ -5,10 +5,12 @@ using NekoTrace.Tests.TestData;
 using NekoTrace.Web.Repositories.Traces;
 using NekoTrace.Web.UI.Components;
 using Xunit;
+using static OpenTelemetry.Proto.Trace.V1.Span.Types;
+using static OpenTelemetry.Proto.Trace.V1.Status.Types;
 using OtlpSpan = OpenTelemetry.Proto.Trace.V1.Span;
 
 /// <summary>
-/// Checks which spans the component sends to the trace viewer in the browser.
+/// Checks what the component sends to the trace viewer in the browser.
 /// </summary>
 public sealed class TraceViewComponentTests : TelemetryUITestBase
 {
@@ -17,9 +19,67 @@ public sealed class TraceViewComponentTests : TelemetryUITestBase
     private static readonly TimeSpan sRefreshInterval =
         TimeSpan.FromMilliseconds(LiveComponentBase.REFRESH_INTERVAL_MS);
 
+    /// <summary>The stored properties of a span that the trace viewer doesn't receive.</summary>
+    private static readonly string[] sNotSent =
+    [
+        nameof(SpanData.TraceId),
+        // The viewer receives StartTimeMs and EndTimeMs instead.
+        nameof(SpanData.StartTime),
+        nameof(SpanData.EndTime),
+        nameof(SpanData.TraceState),
+    ];
+
     private IReadOnlyList<JSRuntimeInvocation> FullSends => this.ViewerModule.Invocations["initialize"];
 
     private IReadOnlyList<JSRuntimeInvocation> NewSpanSends => this.ViewerModule.Invocations["addSpans"];
+
+    [Fact]
+    public void Render_SendsEveryStoredPropertyOfASpanExceptTheOnesListedAsNotSent()
+    {
+        var span = Otlp.Span(
+            spanId: Otlp.CHILD_SPAN_ID,
+            parentSpanId: Otlp.ROOT_SPAN_ID,
+            name: "sample span",
+            startMs: 5,
+            durationMs: 20,
+            status: StatusCode.Error,
+            kind: SpanKind.Producer
+        );
+        span.Status.Message = "sample status message";
+        span.Attributes.Add(Otlp.Attribute("span.key", "span value"));
+        span.Events.Add(new Event() { Name = "sample event" });
+        span.Links.Add(new Link() { SpanId = Otlp.Bytes(EARLIEST_SPAN_ID) });
+
+        this.Receive(span);
+        this.RenderTraceView();
+        this.WaitForSends(fullSends: 1, newSpanSends: 0);
+
+        var stored = Assert.Single(this.Traces.TryGetTrace(Otlp.TRACE_ID)!.Spans);
+        var sent = Assert.Single(GetData(this.FullSends[0]).Spans);
+        var plainSpan = Fake.Span();
+
+        // The properties without a setter are computed from the others.
+        var storedProperties = typeof(SpanData).GetProperties().Where(property => property.CanWrite);
+
+        // If this fails for a new property of SpanData, add the property to SpanDataSlim or to sNotSent.
+        Assert.Equal(
+            storedProperties.Select(property => property.Name).Except(sNotSent).Order(),
+            typeof(SpanDataSlim).GetProperties().Select(property => property.Name).Order()
+        );
+        Assert.All(
+            storedProperties.ExceptBy(sNotSent, property => property.Name),
+            property =>
+            {
+                var value = property.GetValue(stored);
+
+                // An empty value would match even if the component never copied the property.
+                // If this fails for a new property, give the span above a value for it.
+                Assert.NotEqual(property.GetValue(plainSpan), value);
+
+                Assert.Equal(value, typeof(SpanDataSlim).GetProperty(property.Name)!.GetValue(sent));
+            }
+        );
+    }
 
     [Fact]
     public void LiveUpdate_SendsOnlyTheNewSpans()
