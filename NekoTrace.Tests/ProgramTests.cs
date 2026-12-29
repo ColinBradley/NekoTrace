@@ -1,12 +1,12 @@
 namespace NekoTrace.Tests;
 
+using Microsoft.Extensions.Configuration.UserSecrets;
+using NekoTrace.Web.Configuration;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Configuration.UserSecrets;
-using NekoTrace.Web.Configuration;
 using Xunit;
 
 /// <summary>
@@ -53,9 +53,27 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact(Timeout = TIMEOUT)]
+    public async Task ReadsConfigFile()
+    {
+        await this.WriteConfigFile();
+
+        await AssertFails(this.StartInfo(), "FromConfigFile");
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task UserSecretsOverrideConfigFile()
+    {
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
+
+        await AssertFails(this.StartInfo(), "FromUserSecrets");
+    }
+
+    [Fact(Timeout = TIMEOUT)]
     public async Task CommandLineOverridesConfigFiles()
     {
-        await this.WriteConfigFiles();
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
 
         await this.AssertFails($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}", INVALID_LOG_LEVEL);
     }
@@ -72,7 +90,8 @@ public sealed class ProgramTests : IDisposable
     [Fact(Timeout = TIMEOUT)]
     public async Task EnvironmentVariableOverridesConfigFiles()
     {
-        await this.WriteConfigFiles();
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
 
         var startInfo = this.StartInfo();
         startInfo.Environment["Logging__LogLevel__Default"] = INVALID_LOG_LEVEL;
@@ -136,28 +155,33 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains(expectedError, output.StandardError, StringComparison.Ordinal);
     }
 
+    private Task WriteConfigFile() =>
+        this.WriteLogLevel("Documents/.nekotrace/config.json", "FromConfigFile");
+
+    private Task WriteUserSecrets()
+    {
+        var id = typeof(NekoTraceConfiguration).Assembly.GetCustomAttribute<UserSecretsIdAttribute>()!.UserSecretsId;
+
+        return this.WriteLogLevel($".microsoft/usersecrets/{id}/secrets.json", "FromUserSecrets");
+    }
+
     /// <summary>
-    /// Writes a <c>config.json</c> and a user secrets file, each with a different invalid log level.
-    /// Skips the test where NekoTrace doesn't look for them in the home directory.
+    /// Writes a JSON file that sets the default log level, at a path relative to the home directory.
+    /// Skips the test where NekoTrace doesn't look for its config files in the home directory.
     /// </summary>
-    private async Task WriteConfigFiles()
+    private async Task WriteLogLevel(string path, string logLevel)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config files through the home directory.");
 
-        var userSecretsId = typeof(NekoTraceConfiguration)
-            .Assembly.GetCustomAttribute<UserSecretsIdAttribute>()!
-            .UserSecretsId;
+        var file = new FileInfo(Path.Combine(mHome.FullName, path));
+        file.Directory!.Create();
 
-        await this.WriteLogLevel("Documents/.nekotrace", "config.json", "FromConfigFile");
-        await this.WriteLogLevel($".microsoft/usersecrets/{userSecretsId}", "secrets.json", "FromUserSecrets");
-    }
-
-    private async Task WriteLogLevel(string directory, string fileName, string logLevel) =>
         await File.WriteAllTextAsync(
-            Path.Combine(mHome.CreateSubdirectory(directory).FullName, fileName),
+            file.FullName,
             $$"""{ "Logging": { "LogLevel": { "Default": "{{logLevel}}" } } }""",
             TestContext.Current.CancellationToken
         );
+    }
 
     private ProcessStartInfo StartInfo(params string[] args)
     {
