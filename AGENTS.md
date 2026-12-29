@@ -74,8 +74,9 @@ Three rules cut across everything:
 - file-scoped namespaces, `using` directives *inside* the namespace, System directives not sorted first;
 - open brace on a new line; 4 spaces.
 
-The build doesn't enforce these three, so check them yourself:
+The build doesn't enforce these four, so check them yourself:
 
+- name things so that they make sense where they are used, without a comment: `sNotSentSpanDataProperties`, not `sNotSent`;
 - never use primary constructors, and give records `required` `init` properties rather than constructor parameters, even small private ones;
 - in a component, methods go after `OnInitialized`, below the fields and properties;
 - handle null for every OTLP sub-message you read, such as `Resource`, `Scope`, `Status` or an attribute's `Value`. An exporter can leave any of them unset, and the compiler won't warn because the generated protobuf code has no nullable annotations.
