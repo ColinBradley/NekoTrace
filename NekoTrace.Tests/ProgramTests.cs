@@ -1,6 +1,8 @@
 namespace NekoTrace.Tests;
 
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Xunit;
 
@@ -8,57 +10,47 @@ using Xunit;
 /// Checks how the NekoTrace process ends, by running the built executable.
 /// </summary>
 /// <remarks>
-/// Settings in the user's <c>config.json</c> win over the ones passed here.
-/// The tests hide that file by changing the home directory, but Windows ignores the change.
+/// The user's <c>config.json</c> and user secrets override the settings passed here.
+/// Changing the home directory hides both files, except on Windows.
+/// There, a port or log level set in either file can make these tests fail.
 /// </remarks>
 public sealed class ProgramTests : IDisposable
 {
+    private const int TIMEOUT = 30_000;
     private const string INVALID_LOG_LEVEL = "NotALogLevel";
 
-    private static readonly TimeSpan sTimeout = TimeSpan.FromSeconds(30);
-
     private readonly DirectoryInfo mHome = Directory.CreateTempSubdirectory("nekotrace-tests-");
-    private readonly CancellationTokenSource mTimeout =
-        CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-
-    public ProgramTests()
-    {
-        mTimeout.CancelAfter(sTimeout);
-    }
 
     public void Dispose()
     {
-        mTimeout.Dispose();
         mHome.Delete(recursive: true);
     }
 
     /// <summary>
-    /// The web app fails before it has a logger, so nothing but the process itself can report the error.
+    /// The web app fails before it has a logger, so only <c>Program.cs</c> can report the error.
     /// </summary>
-    [Fact]
-    public async Task ReportsWebAppStartupFailure()
-    {
+    [Fact(Timeout = TIMEOUT)]
+    public async Task ReportsWebAppStartupFailure() =>
         // Only the web app reads its logging settings from the command line.
-        var output = await Process.RunAndCaptureTextAsync(
-            this.StartInfo($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}"),
-            mTimeout.Token
-        );
+        await this.AssertFails($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}", INVALID_LOG_LEVEL);
 
-        AssertFailed(output, INVALID_LOG_LEVEL);
-    }
+    [Fact(Timeout = TIMEOUT)]
+    public async Task ReportsCollectorStartupFailure() =>
+        await this.AssertFails("--NekoTrace:GrpcCollectionPort=70000", "(Parameter 'port')");
 
-    [Fact]
-    public async Task ReportsCollectorStartupFailure()
+    [Theory(Timeout = TIMEOUT)]
+    [InlineData("GrpcCollectionPort")]
+    [InlineData("WebApplicationPort")]
+    public async Task ReportsPortInUse(string setting)
     {
-        var output = await Process.RunAndCaptureTextAsync(
-            this.StartInfo("--NekoTrace:GrpcCollectionPort=70000"),
-            mTimeout.Token
-        );
+        using var listener = new TcpListener(IPAddress.Any, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        AssertFailed(output, "(Parameter 'port')");
+        await this.AssertFails($"--NekoTrace:{setting}={port}", "address already in use");
     }
 
-    [Fact]
+    [Fact(Timeout = TIMEOUT)]
     public async Task ExitsCleanlyWhenAskedToStop()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows can't send SIGTERM to another process.");
@@ -67,7 +59,7 @@ public sealed class ProgramTests : IDisposable
 
         try
         {
-            var error = process.StandardError.ReadToEndAsync(mTimeout.Token);
+            var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
 
             // The collector and the web app each log this line.
             await ReadPastLine(process.StandardOutput, "Application started");
@@ -75,8 +67,8 @@ public sealed class ProgramTests : IDisposable
 
             process.Signal(PosixSignal.SIGTERM);
 
-            await process.StandardOutput.ReadToEndAsync(mTimeout.Token);
-            await process.WaitForExitAsync(mTimeout.Token);
+            await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await process.WaitForExitAsync(TestContext.Current.CancellationToken);
 
             Assert.Empty(await error);
             Assert.Equal(0, process.ExitCode);
@@ -87,16 +79,9 @@ public sealed class ProgramTests : IDisposable
         }
     }
 
-    private static void AssertFailed(ProcessTextOutput output, string expectedError)
+    private static async Task ReadPastLine(StreamReader reader, string text)
     {
-        Assert.False(output.ExitStatus.Canceled, $"NekoTrace was still running after {sTimeout}.");
-        Assert.NotEqual(0, output.ExitStatus.ExitCode);
-        Assert.Contains(expectedError, output.StandardError, StringComparison.Ordinal);
-    }
-
-    private async Task ReadPastLine(StreamReader reader, string text)
-    {
-        while (await reader.ReadLineAsync(mTimeout.Token) is { } line)
+        while (await reader.ReadLineAsync(TestContext.Current.CancellationToken) is { } line)
         {
             if (line.Contains(text, StringComparison.Ordinal))
             {
@@ -105,6 +90,17 @@ public sealed class ProgramTests : IDisposable
         }
 
         Assert.Fail($"NekoTrace exited without writing \"{text}\".");
+    }
+
+    private async Task AssertFails(string arg, string expectedError)
+    {
+        var output = await Process.RunAndCaptureTextAsync(
+            this.StartInfo(arg),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(1, output.ExitStatus.ExitCode);
+        Assert.Contains(expectedError, output.StandardError, StringComparison.Ordinal);
     }
 
     private ProcessStartInfo StartInfo(params string[] args)
@@ -125,6 +121,7 @@ public sealed class ProgramTests : IDisposable
             WorkingDirectory = AppContext.BaseDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            KillOnParentExit = true,
             Environment = { ["HOME"] = mHome.FullName },
         };
     }

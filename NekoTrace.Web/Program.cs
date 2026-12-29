@@ -108,6 +108,19 @@ var webAppTask = Task.Run(async () =>
 
 _ = traceDiskWriter.Start();
 
-// The second await rethrows the exception of an app that failed.
-// Without it, the process would exit with code 0 and report nothing.
-await await Task.WhenAny(collectorAppTask, webAppTask);
+#pragma warning disable CA1031 // Do not catch general exception types
+try
+{
+    // The second await rethrows the exception of an app that failed.
+    await await Task.WhenAny(collectorAppTask, webAppTask);
+
+    return 0;
+}
+catch (Exception ex)
+{
+    // An unhandled exception would abort the process, which looks like a segmentation fault (exit code 139) in Docker.
+    await Console.Error.WriteLineAsync(ex.ToString());
+
+    return 1;
+}
+#pragma warning restore CA1031
