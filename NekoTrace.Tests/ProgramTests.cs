@@ -10,9 +10,8 @@ using Xunit;
 /// Checks how the NekoTrace process ends, by running the built executable.
 /// </summary>
 /// <remarks>
-/// The user's <c>config.json</c> and user secrets override the settings passed here.
-/// Changing the home directory hides both files, except on Windows.
-/// There, a port or log level set in either file can make these tests fail.
+/// Changing the home directory hides the user's <c>config.json</c> and user secrets, except on Windows.
+/// The settings passed here override both files.
 /// </remarks>
 public sealed class ProgramTests : IDisposable
 {
@@ -48,6 +47,21 @@ public sealed class ProgramTests : IDisposable
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
         await this.AssertFails($"--NekoTrace:{setting}={port}", "address already in use");
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task CommandLineOverridesConfigFile()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config file through the home directory.");
+
+        var directory = mHome.CreateSubdirectory("Documents/.nekotrace");
+        await File.WriteAllTextAsync(
+            Path.Combine(directory.FullName, "config.json"),
+            """{ "Logging": { "LogLevel": { "Default": "FromConfigFile" } } }""",
+            TestContext.Current.CancellationToken
+        );
+
+        await this.AssertFails($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}", INVALID_LOG_LEVEL);
     }
 
     [Fact(Timeout = TIMEOUT)]

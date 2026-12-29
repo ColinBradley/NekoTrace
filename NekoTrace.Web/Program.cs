@@ -20,6 +20,9 @@ Console.WriteLine($"Config path: {configFilePath}\n");
 var webAppBuilder = WebApplication.CreateBuilder(args);
 webAppBuilder.Configuration.AddJsonFile(configFilePath, optional: true, reloadOnChange: true);
 webAppBuilder.Configuration.AddUserSecrets<Program>(optional: true, reloadOnChange: true);
+// CreateBuilder already added the command line, but the files above override it.
+// Adding it again makes it win.
+webAppBuilder.Configuration.AddCommandLine(args);
 
 var nekoTraceConfigurationSection = webAppBuilder.Configuration.GetSection("NekoTrace");
 webAppBuilder.Services.Configure<NekoTraceConfiguration>(nekoTraceConfigurationSection);
