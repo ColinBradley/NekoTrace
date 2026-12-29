@@ -3,7 +3,10 @@ namespace NekoTrace.Tests;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Configuration.UserSecrets;
+using NekoTrace.Web.Configuration;
 using Xunit;
 
 /// <summary>
@@ -50,18 +53,31 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact(Timeout = TIMEOUT)]
-    public async Task CommandLineOverridesConfigFile()
+    public async Task CommandLineOverridesConfigFiles()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config file through the home directory.");
-
-        var directory = mHome.CreateSubdirectory("Documents/.nekotrace");
-        await File.WriteAllTextAsync(
-            Path.Combine(directory.FullName, "config.json"),
-            """{ "Logging": { "LogLevel": { "Default": "FromConfigFile" } } }""",
-            TestContext.Current.CancellationToken
-        );
+        await this.WriteConfigFiles();
 
         await this.AssertFails($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}", INVALID_LOG_LEVEL);
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task CommandLineOverridesEnvironmentVariable()
+    {
+        var startInfo = this.StartInfo($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}");
+        startInfo.Environment["Logging__LogLevel__Default"] = "FromEnvironmentVariable";
+
+        await AssertFails(startInfo, INVALID_LOG_LEVEL);
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task EnvironmentVariableOverridesConfigFiles()
+    {
+        await this.WriteConfigFiles();
+
+        var startInfo = this.StartInfo();
+        startInfo.Environment["Logging__LogLevel__Default"] = INVALID_LOG_LEVEL;
+
+        await AssertFails(startInfo, INVALID_LOG_LEVEL);
     }
 
     [Fact(Timeout = TIMEOUT)]
@@ -106,16 +122,42 @@ public sealed class ProgramTests : IDisposable
         Assert.Fail($"NekoTrace exited without writing \"{text}\".");
     }
 
-    private async Task AssertFails(string arg, string expectedError)
+    private Task AssertFails(string arg, string expectedError) =>
+        AssertFails(this.StartInfo(arg), expectedError);
+
+    private static async Task AssertFails(ProcessStartInfo startInfo, string expectedError)
     {
         var output = await Process.RunAndCaptureTextAsync(
-            this.StartInfo(arg),
+            startInfo,
             TestContext.Current.CancellationToken
         );
 
         Assert.Equal(1, output.ExitStatus.ExitCode);
         Assert.Contains(expectedError, output.StandardError, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Writes a <c>config.json</c> and a user secrets file, each with a different invalid log level.
+    /// Skips the test where NekoTrace doesn't look for them in the home directory.
+    /// </summary>
+    private async Task WriteConfigFiles()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config files through the home directory.");
+
+        var userSecretsId = typeof(NekoTraceConfiguration)
+            .Assembly.GetCustomAttribute<UserSecretsIdAttribute>()!
+            .UserSecretsId;
+
+        await this.WriteLogLevel("Documents/.nekotrace", "config.json", "FromConfigFile");
+        await this.WriteLogLevel($".microsoft/usersecrets/{userSecretsId}", "secrets.json", "FromUserSecrets");
+    }
+
+    private async Task WriteLogLevel(string directory, string fileName, string logLevel) =>
+        await File.WriteAllTextAsync(
+            Path.Combine(mHome.CreateSubdirectory(directory).FullName, fileName),
+            $$"""{ "Logging": { "LogLevel": { "Default": "{{logLevel}}" } } }""",
+            TestContext.Current.CancellationToken
+        );
 
     private ProcessStartInfo StartInfo(params string[] args)
     {
