@@ -1,12 +1,8 @@
 namespace NekoTrace.Tests.UI;
 
 using Bunit;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using NekoTrace.Tests.TestData;
 using NekoTrace.Web.Repositories.Traces;
-using NekoTrace.Web.Services;
-using NekoTrace.Web.UI.Components;
 using NekoTrace.Web.UI.Pages;
 using NekoTrace.Web.UI.Pages.Spans;
 using System.Reflection;
@@ -16,27 +12,8 @@ using Xunit;
 /// Checks that an open page or trace view shows new spans as they arrive.
 /// Also checks that closed ones stop listening for changes.
 /// </summary>
-public sealed class LiveUpdateTests : BunitContext
+public sealed class LiveUpdateTests : TelemetryUITestBase
 {
-    public LiveUpdateTests()
-    {
-        this.JSInterop.Mode = JSRuntimeMode.Loose;
-
-        // The loose mode's default answer is false, which would tell the component that the viewer missed an update.
-        var viewerModule = this.JSInterop.SetupModule("/js/traceViewInterop.js");
-        viewerModule.Mode = JSRuntimeMode.Loose;
-        viewerModule.Setup<bool>("addSpans", _ => true).SetResult(true);
-
-        this.Services.AddHttpContextAccessor();
-        this.Services.AddScoped<BrowserTimeZone>();
-        this.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
-
-        // A factory, because the service provider only disposes the instances that it creates.
-        this.Services.AddSingleton(_ => Fake.TracesRepository());
-    }
-
-    private TracesRepository Traces => this.Services.GetRequiredService<TracesRepository>();
-
     [Fact]
     public void Home_ShowsANewTrace()
     {
@@ -117,7 +94,4 @@ public sealed class LiveUpdateTests : BunitContext
 
         return ((Action?)field!.GetValue(this.Traces))?.GetInvocationList().Length ?? 0;
     }
-
-    private IRenderedComponent<TraceViewComponent> RenderTraceView() =>
-        this.Render<TraceViewComponent>(parameters => parameters.Add(p => p.TraceId, Otlp.TRACE_ID));
 }
