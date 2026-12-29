@@ -20,8 +20,9 @@ Console.WriteLine($"Config path: {configFilePath}\n");
 var webAppBuilder = WebApplication.CreateBuilder(args);
 webAppBuilder.Configuration.AddJsonFile(configFilePath, optional: true, reloadOnChange: true);
 webAppBuilder.Configuration.AddUserSecrets<Program>(optional: true, reloadOnChange: true);
-// CreateBuilder already added the command line, but the files above override it.
-// Adding it again makes it win.
+// CreateBuilder already added environment variables and the command line, but the files above override them.
+// Adding them again makes environment variables override the files, and the command line override everything.
+webAppBuilder.Configuration.AddEnvironmentVariables();
 webAppBuilder.Configuration.AddCommandLine(args);
 
 var nekoTraceConfigurationSection = webAppBuilder.Configuration.GetSection("NekoTrace");

@@ -1,8 +1,11 @@
 namespace NekoTrace.Tests;
 
+using Microsoft.Extensions.Configuration.UserSecrets;
+using NekoTrace.Web.Configuration;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Xunit;
 
@@ -50,18 +53,50 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact(Timeout = TIMEOUT)]
-    public async Task CommandLineOverridesConfigFile()
+    public async Task ReadsConfigFile()
     {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config file through the home directory.");
+        await this.WriteConfigFile();
 
-        var directory = mHome.CreateSubdirectory("Documents/.nekotrace");
-        await File.WriteAllTextAsync(
-            Path.Combine(directory.FullName, "config.json"),
-            """{ "Logging": { "LogLevel": { "Default": "FromConfigFile" } } }""",
-            TestContext.Current.CancellationToken
-        );
+        await AssertFails(this.StartInfo(), "FromConfigFile");
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task UserSecretsOverrideConfigFile()
+    {
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
+
+        await AssertFails(this.StartInfo(), "FromUserSecrets");
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task CommandLineOverridesConfigFiles()
+    {
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
 
         await this.AssertFails($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}", INVALID_LOG_LEVEL);
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task CommandLineOverridesEnvironmentVariable()
+    {
+        var startInfo = this.StartInfo($"--Logging:LogLevel:Default={INVALID_LOG_LEVEL}");
+        startInfo.Environment["Logging__LogLevel__Default"] = "FromEnvironmentVariable";
+
+        await AssertFails(startInfo, INVALID_LOG_LEVEL);
+    }
+
+    [Fact(Timeout = TIMEOUT)]
+    public async Task EnvironmentVariableOverridesConfigFiles()
+    {
+        await this.WriteConfigFile();
+        await this.WriteUserSecrets();
+
+        var startInfo = this.StartInfo();
+        startInfo.Environment["Logging__LogLevel__Default"] = INVALID_LOG_LEVEL;
+
+        await AssertFails(startInfo, INVALID_LOG_LEVEL);
     }
 
     [Fact(Timeout = TIMEOUT)]
@@ -106,15 +141,46 @@ public sealed class ProgramTests : IDisposable
         Assert.Fail($"NekoTrace exited without writing \"{text}\".");
     }
 
-    private async Task AssertFails(string arg, string expectedError)
+    private Task AssertFails(string arg, string expectedError) =>
+        AssertFails(this.StartInfo(arg), expectedError);
+
+    private static async Task AssertFails(ProcessStartInfo startInfo, string expectedError)
     {
         var output = await Process.RunAndCaptureTextAsync(
-            this.StartInfo(arg),
+            startInfo,
             TestContext.Current.CancellationToken
         );
 
         Assert.Equal(1, output.ExitStatus.ExitCode);
         Assert.Contains(expectedError, output.StandardError, StringComparison.Ordinal);
+    }
+
+    private Task WriteConfigFile() =>
+        this.WriteLogLevel("Documents/.nekotrace/config.json", "FromConfigFile");
+
+    private Task WriteUserSecrets()
+    {
+        var id = typeof(NekoTraceConfiguration).Assembly.GetCustomAttribute<UserSecretsIdAttribute>()!.UserSecretsId;
+
+        return this.WriteLogLevel($".microsoft/usersecrets/{id}/secrets.json", "FromUserSecrets");
+    }
+
+    /// <summary>
+    /// Writes a JSON file that sets the default log level, at a path relative to the home directory.
+    /// Skips the test where NekoTrace doesn't look for its config files in the home directory.
+    /// </summary>
+    private async Task WriteLogLevel(string path, string logLevel)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux finds the config files through the home directory.");
+
+        var file = new FileInfo(Path.Combine(mHome.FullName, path));
+        file.Directory!.Create();
+
+        await File.WriteAllTextAsync(
+            file.FullName,
+            $$"""{ "Logging": { "LogLevel": { "Default": "{{logLevel}}" } } }""",
+            TestContext.Current.CancellationToken
+        );
     }
 
     private ProcessStartInfo StartInfo(params string[] args)
