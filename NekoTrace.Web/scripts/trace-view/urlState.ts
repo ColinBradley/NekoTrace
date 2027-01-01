@@ -1,5 +1,28 @@
+/**
+ * Which spans the viewer keeps in the same block of rows as their parent.
+ * A span overruns its parent when both are on the same clock and the span ends later.
+ * The values are written to the URL, so changing one breaks saved links.
+ */
+export const SpanGrouping = {
+    /** No spans. Each span goes in the first row below its parent that has room. */
+    None: "none",
+
+    /**
+     * Spans that don't overrun their parent.
+     * Overrunning spans are placed after all the others, wherever there is room below their parent.
+     */
+    Contained: "contained",
+
+    /** Every span, including those that overrun their parent. */
+    All: "all",
+} as const;
+
+export type SpanGrouping = typeof SpanGrouping[keyof typeof SpanGrouping];
+
+export const DEFAULT_SPAN_GROUPING: SpanGrouping = SpanGrouping.All;
+
 export interface TraceViewOptions {
-    readonly groupSpans: boolean;
+    readonly spanGrouping: SpanGrouping;
     readonly adjustClockSkew: boolean;
     readonly highlightSelfTime: boolean;
     readonly showMinimap: boolean;
@@ -31,7 +54,7 @@ export function readOptionsFromUrl(): TraceViewOptions {
     const searchParams = new URL(document.URL).searchParams;
 
     return {
-        groupSpans: searchParams.get(queryOptionNames.groupSpans)?.toLowerCase() !== "false",
+        spanGrouping: parseSpanGrouping(searchParams.get(queryOptionNames.groupSpans)),
         adjustClockSkew: searchParams.get(queryOptionNames.adjustClockSkew)?.toLowerCase() !== "false",
         highlightSelfTime: searchParams.get(queryOptionNames.highlightSelfTime)?.toLowerCase() === "true",
         showMinimap: searchParams.get(queryOptionNames.showMinimap)?.toLowerCase() !== "false",
@@ -42,6 +65,19 @@ export function readOptionsFromUrl(): TraceViewOptions {
         hiddenSpanIds: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenSpanIds))),
         hiddenAttributeNames: new Set(splitFilterValue(searchParams.get(queryOptionNames.hiddenAttributeNames))),
     };
+}
+
+function parseSpanGrouping(value: string | null): SpanGrouping {
+    switch (value?.toLowerCase()) {
+        case SpanGrouping.None:
+        // Saved links can still have "false", from when the option was a checkbox.
+        case "false":
+            return SpanGrouping.None;
+        case SpanGrouping.Contained:
+            return SpanGrouping.Contained;
+        default:
+            return DEFAULT_SPAN_GROUPING;
+    }
 }
 
 /**
