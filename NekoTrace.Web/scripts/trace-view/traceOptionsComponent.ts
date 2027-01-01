@@ -1,19 +1,42 @@
 import { createCheckbox, type CheckBoxComponent } from "./checkBoxComponent.ts";
+import { createDropDown, type DropDownComponent } from "./dropDownComponent.ts";
 import type { SpanData } from "./types.ts";
-import { queryOptionNames, writeUrlParameter, type TraceViewOptions } from "./urlState.ts";
+import {
+    queryOptionNames,
+    writeUrlParameter,
+    type SpanGrouping,
+    type TraceViewOptions,
+} from "./urlState.ts";
 
 export class TraceOptionsComponent {
 
-    private readonly groupSpansComponent: CheckBoxComponent;
+    private readonly spanGroupingComponent: DropDownComponent<SpanGrouping>;
     private readonly adjustClockSkewComponent: CheckBoxComponent;
     private readonly highlightSelfTimeComponent: CheckBoxComponent;
     private readonly showMinimapComponent: CheckBoxComponent;
     private readonly colorSelectorComponent: ColorSelectorComponent;
 
     public constructor(root: HTMLElement, getSpans: () => readonly SpanData[]) {
-        this.groupSpansComponent = createCheckbox(
+        this.spanGroupingComponent = createDropDown<SpanGrouping>(
             "Group spans",
-            checked => writeUrlParameter(queryOptionNames.groupSpans, checked ? undefined : "false")
+            [
+                {
+                    value: "none",
+                    text: "None",
+                    description: "fits spans into as few rows as possible",
+                },
+                {
+                    value: "contained",
+                    text: "Contained",
+                    description: "keeps spans near their parent, except those that outlast it",
+                },
+                {
+                    value: "all",
+                    text: "All",
+                    description: "also keeps spans that outlast their parent near it, which can take more rows",
+                },
+            ],
+            value => writeUrlParameter(queryOptionNames.groupSpans, value === "all" ? undefined : value)
         );
 
         this.adjustClockSkewComponent = createCheckbox(
@@ -36,7 +59,7 @@ export class TraceOptionsComponent {
         root.append(
             createHint(),
             this.showMinimapComponent.root,
-            this.groupSpansComponent.root,
+            this.spanGroupingComponent.root,
             this.adjustClockSkewComponent.root,
             this.highlightSelfTimeComponent.root,
             this.colorSelectorComponent.root
@@ -49,7 +72,7 @@ export class TraceOptionsComponent {
         defaultSpanColorSelector: string
     ) {
         this.colorSelectorComponent.setValue(spanColorSelector, defaultSpanColorSelector);
-        this.groupSpansComponent.input.checked = options.groupSpans;
+        this.spanGroupingComponent.setValue(options.spanGrouping);
         this.adjustClockSkewComponent.input.checked = options.adjustClockSkew;
         this.highlightSelfTimeComponent.input.checked = options.highlightSelfTime;
         this.showMinimapComponent.input.checked = options.showMinimap;

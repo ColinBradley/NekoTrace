@@ -3,7 +3,7 @@ import { Minimap, type MinimapArea, type MinimapSelection } from "./minimap.ts";
 import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanColorGroup, type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
-import type { TraceViewOptions } from "./urlState.ts";
+import type { SpanGrouping, TraceViewOptions } from "./urlState.ts";
 
 // Reading window.devicePixelRatio is slow, so the ratio is cached here.
 // devicePixelRatio_changed refreshes the cache when the ratio changes.
@@ -140,7 +140,7 @@ export class TraceRenderer {
     private spanColorSelector = "";
     private hiddenSpanNames = new Set<string>();
     private hiddenSpanIds = new Set<string>();
-    private groupSpans = true;
+    private spanGrouping: SpanGrouping = "all";
     private adjustClockSkew = false;
     private highlightSelfTime = false;
     private clockGroupAttributeNames = DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES;
@@ -1245,14 +1245,14 @@ export class TraceRenderer {
         const isTimingChanged = options.adjustClockSkew !== this.adjustClockSkew;
         const isArrangeNeeded =
             isTimingChanged
-            || options.groupSpans !== this.groupSpans
+            || options.spanGrouping !== this.spanGrouping
             || !isSameSet(options.hiddenSpanNames, this.hiddenSpanNames)
             || !isSameSet(options.hiddenSpanIds, this.hiddenSpanIds);
         const isRenderNeeded =
             options.highlightSelfTime !== this.highlightSelfTime
             || options.showMinimap !== this.minimap.isEnabled;
 
-        this.groupSpans = options.groupSpans;
+        this.spanGrouping = options.spanGrouping;
         this.adjustClockSkew = options.adjustClockSkew;
         this.highlightSelfTime = options.highlightSelfTime;
         this.minimap.isEnabled = options.showMinimap;
@@ -1391,7 +1391,7 @@ export class TraceRenderer {
                 ? this.spans
                 : this.spans.filter(s => !spansToRemove.has(s));
 
-        if (this.groupSpans) {
+        if (this.spanGrouping !== "none") {
             this.arrangeSpansGrouped(spansToRemove);
         } else {
             const placedSpans = new Set<SpanItem>();
@@ -1456,13 +1456,21 @@ export class TraceRenderer {
      * The block then goes in whole, above or below the sibling's block but never inside it.
      * A span overruns its parent when it ends after the parent.
      * An overrunning span would take rows that the parent's later siblings need.
-     * So overrunning spans and their subtrees go last, as blocks placed in the same way.
+     * So overrunning spans and their subtrees go after the other spans, as blocks placed in the same way.
+     * With "contained" grouping, they go after every other span in the trace.
+     * With "all" grouping, they go after the other spans in the innermost block that holds their parent.
+     * The block then takes its overrunning spans with it, so they stay near their parents.
      * A span whose parent isn't in the trace goes in as a block too, as high up as it fits.
      */
     private arrangeSpansGrouped(spansToRemove?: Set<SpanItem>) {
+        const keepOverrunningSpansInBlocks = this.spanGrouping === "all";
         const placedSpans = new Set<SpanItem>();
         let overrunningSpans: SpanItem[] = [];
-        let siblingSweeps = new Map<SpanItem | string | undefined, SiblingSweep>();
+        const siblingSweeps = new Map<SpanItem | string | undefined, SiblingSweep>();
+
+        // When the last span of each block ends, keyed by the block's top span.
+        // Only filled in when blocks keep their overrunning spans.
+        const blockEndTimesMs = new Map<SpanItem, number>();
 
         // Spans whose parent isn't in the trace, grouped by the parent id that they name.
         // Spans that name the same parent are siblings, even when that parent is missing.
@@ -1508,10 +1516,26 @@ export class TraceRenderer {
             }
 
             sweep.running = sweep.running.filter(
-                s => s.adjustedEndTimeMs > span.adjustedStartTimeMs
+                s => (blockEndTimesMs.get(s) ?? s.adjustedEndTimeMs) > span.adjustedStartTimeMs
             );
 
             return sweep.running;
+        };
+
+        // Whether the next sibling that is shown starts before the span ends.
+        const overlapsNextSibling = (
+            span: SpanItem,
+            siblings: readonly SpanItem[],
+            index: number
+        ): boolean => {
+            let nextIndex = index + 1;
+
+            while (nextIndex < siblings.length && spansToRemove?.has(siblings[nextIndex]!) === true) {
+                nextIndex++;
+            }
+
+            return nextIndex < siblings.length
+                && siblings[nextIndex]!.adjustedStartTimeMs < span.adjustedEndTimeMs;
         };
 
         // Places a span and its subtree, adding each span to the end of the first row with room.
@@ -1531,7 +1555,7 @@ export class TraceRenderer {
             placedSpans.add(span);
             span.childrenDepth = 0;
 
-            for (const child of span.children) {
+            for (const [index, child] of span.children.entries()) {
                 if (spansToRemove?.has(child) === true) {
                     continue;
                 }
@@ -1543,7 +1567,12 @@ export class TraceRenderer {
 
                 const runningSiblings = getRunningSiblings(child);
 
-                if (runningSiblings.length === 0) {
+                // The first of several overlapping siblings has no running siblings.
+                // It still needs a block, to keep its overrunning spans above the next sibling.
+                const needsBlock = runningSiblings.length > 0
+                    || (keepOverrunningSpansInBlocks && overlapsNextSibling(child, span.children, index));
+
+                if (!needsBlock) {
                     placeInline(child, rows, rowIndex + 1);
                 } else {
                     placeFitted(child, rows, runningSiblings);
@@ -1562,7 +1591,28 @@ export class TraceRenderer {
             runningSiblings: readonly SpanItem[]
         ) => {
             const blockRows: SpanItem[][] = [];
-            placeInline(span, blockRows, 0);
+
+            if (keepOverrunningSpansInBlocks) {
+                const outerOverrunningSpans = overrunningSpans;
+                overrunningSpans = [];
+
+                placeInline(span, blockRows, 0);
+                placeOverrunningSpans(blockRows);
+
+                overrunningSpans = outerOverrunningSpans;
+
+                // Later siblings have to clear the whole block, so it counts as the span's subtree.
+                span.childrenDepth = blockRows.length - 1;
+                blockEndTimesMs.set(
+                    span,
+                    blockRows.reduce(
+                        (endMs, rowSpans) => Math.max(endMs, rowSpans.at(-1)?.adjustedEndTimeMs ?? 0),
+                        0
+                    )
+                );
+            } else {
+                placeInline(span, blockRows, 0);
+            }
 
             let rowIndex = (span.parent?.rowIndex ?? -1) + 1;
 
@@ -1601,6 +1651,24 @@ export class TraceRenderer {
             }
         };
 
+        // Places the overrunning spans collected so far, in rounds and in start order.
+        // A block can add overrunning spans of its own, and those go in the next round.
+        const placeOverrunningSpans = (rows: SpanItem[][]) => {
+            while (overrunningSpans.length > 0) {
+                const round = overrunningSpans.sort(compareSpanStarts);
+                overrunningSpans = [];
+
+                // These siblings have been swept already, so their sweeps start again from the earliest.
+                for (const span of round) {
+                    siblingSweeps.delete(span.parent);
+                }
+
+                for (const span of round) {
+                    placeFitted(span, rows, getRunningSiblings(span));
+                }
+            }
+        };
+
         // Spans with no parent in the trace are fitted into the first rows with room.
         // Adding one to the end of a row would put it below every row that holds a later span.
         // For a span whose parent is missing, those rows are most of the trace.
@@ -1610,18 +1678,7 @@ export class TraceRenderer {
             }
         }
 
-        // Overrunning spans are placed in rounds, in start order.
-        // A block can hold overrunning spans of its own, and those go in the next round.
-        // Each round starts again from the earliest span, so the sweeps start over too.
-        while (overrunningSpans.length > 0) {
-            const round = overrunningSpans.sort(compareSpanStarts);
-            overrunningSpans = [];
-            siblingSweeps = new Map();
-
-            for (const span of round) {
-                placeFitted(span, this.spansByRow, getRunningSiblings(span));
-            }
-        }
+        placeOverrunningSpans(this.spansByRow);
     }
 
     private updateSpanColors() {

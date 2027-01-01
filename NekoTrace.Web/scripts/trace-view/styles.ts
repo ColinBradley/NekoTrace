@@ -469,6 +469,23 @@ neko-trace-view .inline-control input[type=checkbox] {
     accent-color: var(--neko-trace-accent-color);
 }
 
+/* Grafana gives every select a fixed size, so the width and height are set back to auto. */
+neko-trace-view .inline-control select {
+    width: auto;
+    height: auto;
+    padding: .2em .3em;
+    font: inherit;
+    color: inherit;
+    background-color: transparent;
+    border: var(--neko-trace-button-border);
+    border-radius: .3em;
+}
+
+    /* The list of options doesn't take the transparent background, so it needs one that suits the text. */
+    neko-trace-view .inline-control option {
+        background-color: light-dark(#FFF, #111316);
+    }
+
 neko-trace-view .color-selector {
     margin-inline-start: auto;
 }
