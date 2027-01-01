@@ -1,8 +1,11 @@
 /**
  * Which spans the viewer keeps in the same block of rows as their parent.
- * - none: no spans. Each span goes in the first row with room below its parent.
- * - contained: spans that end before their parent does. The rest go below the other spans.
- * - all: spans that outlast their parent too.
+ * - none: no spans. Each span goes in the first row below its parent that has room.
+ * - contained: spans that don't overrun their parent.
+ *   Overrunning spans are placed after all the others, wherever there is room below their parent.
+ * - all: every span, including those that overrun their parent.
+ *
+ * A span overruns its parent when both are on the same clock and the span ends later.
  */
 export type SpanGrouping = "none" | "contained" | "all";
 

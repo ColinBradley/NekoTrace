@@ -16,12 +16,12 @@ export function createDropDown<T extends string>(
 ): DropDownComponent<T> {
     const label = document.createElement("label");
     label.className = "inline-control";
-    label.title = options.map(o => `${o.text}: ${o.description}`).join("\n");
 
     const caption = document.createElement("span");
     caption.textContent = text;
 
     const select = document.createElement("select");
+    select.title = options.map(o => `${o.text}: ${o.description}`).join("\n");
     select.append(...options.map(o => new Option(o.text, o.value)));
     select.addEventListener("change", () => onChange(options[select.selectedIndex]!.value));
 

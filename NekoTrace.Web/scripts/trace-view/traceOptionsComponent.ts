@@ -23,7 +23,7 @@ export class TraceOptionsComponent {
                 {
                     value: "none",
                     text: "None",
-                    description: "fits spans into as few rows as possible",
+                    description: "puts each span in the first row below its parent that has room",
                 },
                 {
                     value: "contained",
@@ -33,7 +33,7 @@ export class TraceOptionsComponent {
                 {
                     value: "all",
                     text: "All",
-                    description: "also keeps spans that outlast their parent near it, which can take more rows",
+                    description: "keeps every span near its parent, which can take more rows",
                 },
             ],
             value => writeUrlParameter(queryOptionNames.groupSpans, value === "all" ? undefined : value)

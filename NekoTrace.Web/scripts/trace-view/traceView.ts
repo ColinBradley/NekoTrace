@@ -10,6 +10,14 @@ import type { SpanGrouping, TraceViewOptions } from "./urlState.ts";
 let devicePixelRatioCache = window.devicePixelRatio;
 
 const DEFAULT_FONT_SIZE = 14;
+
+/**
+ * How many blocks of spans can be nested inside each other, when blocks keep their overrunning spans.
+ * Each level is a recursive call that copies its rows into the level above.
+ * Without a limit, a long chain of overrunning spans would overflow the stack.
+ */
+const MAX_BLOCK_DEPTH = 100;
+
 const DEFAULT_FONT_FAMILY = "monospace";
 
 /*
@@ -1456,10 +1464,12 @@ export class TraceRenderer {
      * The block then goes in whole, above or below the sibling's block but never inside it.
      * A span overruns its parent when it ends after the parent.
      * An overrunning span would take rows that the parent's later siblings need.
-     * So overrunning spans and their subtrees go after the other spans, as blocks placed in the same way.
-     * With "contained" grouping, they go after every other span in the trace.
-     * With "all" grouping, they go after the other spans in the innermost block that holds their parent.
-     * The block then takes its overrunning spans with it, so they stay near their parents.
+     * So overrunning spans and their subtrees are placed later than the other spans, as blocks of their own.
+     * With "contained" grouping, they are placed after every other span in the trace.
+     * With "all" grouping, they are placed after the other spans in the innermost block that holds their parent.
+     * That block then moves as a whole, so its overrunning spans stay near their parents.
+     * With "all" grouping, the first of several overlapping siblings is laid out as a block too.
+     * A sibling then counts as running until the last span in its block ends.
      * A span whose parent isn't in the trace goes in as a block too, as high up as it fits.
      */
     private arrangeSpansGrouped(spansToRemove?: Set<SpanItem>) {
@@ -1471,6 +1481,9 @@ export class TraceRenderer {
         // When the last span of each block ends, keyed by the block's top span.
         // Only filled in when blocks keep their overrunning spans.
         const blockEndTimesMs = new Map<SpanItem, number>();
+
+        // How many blocks the span being placed is nested in.
+        let blockDepth = 0;
 
         // Spans whose parent isn't in the trace, grouped by the parent id that they name.
         // Spans that name the same parent are siblings, even when that parent is missing.
@@ -1492,9 +1505,10 @@ export class TraceRenderer {
         }
 
         // Finds which of a span's earlier siblings are placed and still running when it starts.
+        // A sibling in blockEndTimesMs counts as running until the last span in its block ends.
         // Each sweep only moves forward through a list of siblings,
         // so the siblings in a list have to be asked about in start order.
-        // Both passes below keep to that order.
+        // Every caller below keeps to that order.
         const getRunningSiblings = (span: SpanItem): readonly SpanItem[] => {
             const siblingsKey = span.parent ?? span.parentSpanId;
             const siblings = span.parent?.children
@@ -1554,6 +1568,7 @@ export class TraceRenderer {
             (rows[rowIndex] ??= []).push(span);
             placedSpans.add(span);
             span.childrenDepth = 0;
+            let overrunningChildrenEndMs = -Infinity;
 
             for (const [index, child] of span.children.entries()) {
                 if (spansToRemove?.has(child) === true) {
@@ -1562,20 +1577,31 @@ export class TraceRenderer {
 
                 if (isOverrunningParent(child, span)) {
                     overrunningSpans.push(child);
+                    overrunningChildrenEndMs = Math.max(
+                        overrunningChildrenEndMs,
+                        child.adjustedEndTimeMs
+                    );
                     continue;
                 }
 
                 const runningSiblings = getRunningSiblings(child);
 
-                // The first of several overlapping siblings has no running siblings.
-                // It still needs a block, to keep its overrunning spans above the next sibling.
+                // A child with no running siblings still needs a block if it overlaps a sibling placed later.
+                // Otherwise its overrunning spans would be placed after that sibling, away from the child.
                 const needsBlock = runningSiblings.length > 0
-                    || (keepOverrunningSpansInBlocks && overlapsNextSibling(child, span.children, index));
+                    || (
+                        keepOverrunningSpansInBlocks
+                        && blockDepth < MAX_BLOCK_DEPTH
+                        && (
+                            overrunningChildrenEndMs > child.adjustedStartTimeMs
+                            || overlapsNextSibling(child, span.children, index)
+                        )
+                    );
 
-                if (!needsBlock) {
-                    placeInline(child, rows, rowIndex + 1);
-                } else {
+                if (needsBlock) {
                     placeFitted(child, rows, runningSiblings);
+                } else {
+                    placeInline(child, rows, rowIndex + 1);
                 }
 
                 span.childrenDepth = Math.max(
@@ -1592,16 +1618,20 @@ export class TraceRenderer {
         ) => {
             const blockRows: SpanItem[][] = [];
 
-            if (keepOverrunningSpansInBlocks) {
+            // Overrunning spans in a block past the depth limit go to the block around it instead.
+            if (keepOverrunningSpansInBlocks && blockDepth < MAX_BLOCK_DEPTH) {
                 const outerOverrunningSpans = overrunningSpans;
                 overrunningSpans = [];
+                blockDepth++;
 
                 placeInline(span, blockRows, 0);
                 placeOverrunningSpans(blockRows);
 
+                blockDepth--;
                 overrunningSpans = outerOverrunningSpans;
 
-                // Later siblings have to clear the whole block, so it counts as the span's subtree.
+                // placeInline leaves overrunning spans out of childrenDepth.
+                // Later siblings have to clear those spans too, so childrenDepth has to cover the whole block.
                 span.childrenDepth = blockRows.length - 1;
                 blockEndTimesMs.set(
                     span,
@@ -1614,27 +1644,28 @@ export class TraceRenderer {
                 placeInline(span, blockRows, 0);
             }
 
+            const siblingsByRow = runningSiblings.toSorted((a, b) => a.rowIndex - b.rowIndex);
+            let siblingIndex = 0;
             let rowIndex = (span.parent?.rowIndex ?? -1) + 1;
 
             for (; ;) {
                 rowIndex = findBlockRowIndex(rows, blockRows, rowIndex);
 
-                const blockEndRowIndex = rowIndex + blockRows.length;
-                let clearRowIndex = rowIndex;
-
-                for (const sibling of runningSiblings) {
-                    const siblingEndRowIndex = sibling.rowIndex + sibling.childrenDepth + 1;
-
-                    if (rowIndex < siblingEndRowIndex && sibling.rowIndex < blockEndRowIndex) {
-                        clearRowIndex = Math.max(clearRowIndex, siblingEndRowIndex);
-                    }
+                // rowIndex only increases, so a sibling that is above the block stays above it.
+                while (
+                    siblingIndex < siblingsByRow.length
+                    && getSubtreeEndRowIndex(siblingsByRow[siblingIndex]!) <= rowIndex
+                ) {
+                    siblingIndex++;
                 }
 
-                if (clearRowIndex === rowIndex) {
+                const sibling = siblingsByRow[siblingIndex];
+
+                if (sibling === undefined || sibling.rowIndex >= rowIndex + blockRows.length) {
                     break;
                 }
 
-                rowIndex = clearRowIndex;
+                rowIndex = getSubtreeEndRowIndex(sibling);
             }
 
             while (rows.length < rowIndex + blockRows.length) {
@@ -1652,13 +1683,14 @@ export class TraceRenderer {
         };
 
         // Places the overrunning spans collected so far, in rounds and in start order.
-        // A block can add overrunning spans of its own, and those go in the next round.
+        // A block that doesn't keep its overrunning spans adds them here, and they go in the next round.
         const placeOverrunningSpans = (rows: SpanItem[][]) => {
             while (overrunningSpans.length > 0) {
                 const round = overrunningSpans.sort(compareSpanStarts);
                 overrunningSpans = [];
 
-                // These siblings have been swept already, so their sweeps start again from the earliest.
+                // An earlier pass may have swept past these spans, and a sweep can't go back.
+                // Deleting a sweep makes it start again from the earliest sibling.
                 for (const span of round) {
                     siblingSweeps.delete(span.parent);
                 }
@@ -2352,6 +2384,11 @@ function isOverrunningParent(span: SpanItem, parent: SpanItem): boolean {
         && span.adjustedEndTimeMs > parent.adjustedEndTimeMs;
 }
 
+/** Returns the index of the first row below the span and its childrenDepth. */
+function getSubtreeEndRowIndex(span: SpanItem): number {
+    return span.rowIndex + span.childrenDepth + 1;
+}
+
 /**
  * Returns the index at which a span goes in a row held in start order.
  * Returns -1 if the span overlaps a span already in the row.
@@ -2565,6 +2602,7 @@ interface ZoomSelection {
 /**
  * How far a sweep has got through a list of siblings.
  * running holds the placed siblings that the sweep has passed and that are still running.
+ * With "all" grouping, a sibling laid out as a block is running until the last span in its block ends.
  */
 interface SiblingSweep {
     nextIndex: number;

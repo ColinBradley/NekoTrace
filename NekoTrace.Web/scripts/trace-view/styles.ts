@@ -481,7 +481,10 @@ neko-trace-view .inline-control select {
     border-radius: .3em;
 }
 
-    /* The list of options doesn't take the transparent background, so it needs one that suits the text. */
+    /*
+     * The open list doesn't use the select's transparent background, but its options inherit the text colour.
+     * This background keeps that text readable.
+     */
     neko-trace-view .inline-control option {
         background-color: light-dark(#FFF, #111316);
     }
