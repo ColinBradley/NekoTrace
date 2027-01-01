@@ -19,7 +19,7 @@ export class TraceOptionsComponent {
 
     public constructor(root: HTMLElement, getSpans: () => readonly SpanData[]) {
         this.spanGroupingComponent = createDropDown<SpanGrouping>(
-            "Group spans",
+            "Span grouping",
             [
                 {
                     value: SpanGrouping.None,
