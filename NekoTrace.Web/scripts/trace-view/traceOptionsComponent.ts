@@ -2,9 +2,10 @@ import { createCheckbox, type CheckBoxComponent } from "./checkBoxComponent.ts";
 import { createDropDown, type DropDownComponent } from "./dropDownComponent.ts";
 import type { SpanData } from "./types.ts";
 import {
+    DEFAULT_SPAN_GROUPING,
     queryOptionNames,
+    SpanGrouping,
     writeUrlParameter,
-    type SpanGrouping,
     type TraceViewOptions,
 } from "./urlState.ts";
 
@@ -21,22 +22,25 @@ export class TraceOptionsComponent {
             "Group spans",
             [
                 {
-                    value: "none",
+                    value: SpanGrouping.None,
                     text: "None",
                     description: "puts each span in the first row below its parent that has room",
                 },
                 {
-                    value: "contained",
+                    value: SpanGrouping.Contained,
                     text: "Contained",
                     description: "keeps spans near their parent, except those that outlast it",
                 },
                 {
-                    value: "all",
+                    value: SpanGrouping.All,
                     text: "All",
                     description: "keeps every span near its parent, which can take more rows",
                 },
             ],
-            value => writeUrlParameter(queryOptionNames.groupSpans, value === "all" ? undefined : value)
+            value => writeUrlParameter(
+                queryOptionNames.groupSpans,
+                value === DEFAULT_SPAN_GROUPING ? undefined : value
+            )
         );
 
         this.adjustClockSkewComponent = createCheckbox(

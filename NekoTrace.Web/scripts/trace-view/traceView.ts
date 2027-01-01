@@ -3,7 +3,7 @@ import { Minimap, type MinimapArea, type MinimapSelection } from "./minimap.ts";
 import { ScrollBars } from "./scrollBars.ts";
 import { getChildCoverage, getSelfTimeText } from "./selfTime.ts";
 import { type SpanColorGroup, type SpanData, type SpanItem, SpanKind, StatusCode } from "./types.ts";
-import type { SpanGrouping, TraceViewOptions } from "./urlState.ts";
+import { DEFAULT_SPAN_GROUPING, SpanGrouping, type TraceViewOptions } from "./urlState.ts";
 
 // Reading window.devicePixelRatio is slow, so the ratio is cached here.
 // devicePixelRatio_changed refreshes the cache when the ratio changes.
@@ -148,7 +148,7 @@ export class TraceRenderer {
     private spanColorSelector = "";
     private hiddenSpanNames = new Set<string>();
     private hiddenSpanIds = new Set<string>();
-    private spanGrouping: SpanGrouping = "all";
+    private spanGrouping: SpanGrouping = DEFAULT_SPAN_GROUPING;
     private adjustClockSkew = false;
     private highlightSelfTime = false;
     private clockGroupAttributeNames = DEFAULT_CLOCK_GROUP_ATTRIBUTE_NAMES;
@@ -1399,7 +1399,7 @@ export class TraceRenderer {
                 ? this.spans
                 : this.spans.filter(s => !spansToRemove.has(s));
 
-        if (this.spanGrouping !== "none") {
+        if (this.spanGrouping !== SpanGrouping.None) {
             this.arrangeSpansGrouped(spansToRemove);
         } else {
             const placedSpans = new Set<SpanItem>();
@@ -1465,15 +1465,15 @@ export class TraceRenderer {
      * A span overruns its parent when it ends after the parent.
      * An overrunning span would take rows that the parent's later siblings need.
      * So overrunning spans and their subtrees are placed later than the other spans, as blocks of their own.
-     * With "contained" grouping, they are placed after every other span in the trace.
-     * With "all" grouping, they are placed after the other spans in the innermost block that holds their parent.
+     * With SpanGrouping.Contained, they are placed after every other span in the trace.
+     * With SpanGrouping.All, they are placed after the other spans in the innermost block that holds their parent.
      * That block then moves as a whole, so its overrunning spans stay near their parents.
-     * With "all" grouping, the first of several overlapping siblings is laid out as a block too.
+     * With SpanGrouping.All, the first of several overlapping siblings is laid out as a block too.
      * A sibling then counts as running until the last span in its block ends.
      * A span whose parent isn't in the trace goes in as a block too, as high up as it fits.
      */
     private arrangeSpansGrouped(spansToRemove?: Set<SpanItem>) {
-        const keepOverrunningSpansInBlocks = this.spanGrouping === "all";
+        const keepOverrunningSpansInBlocks = this.spanGrouping === SpanGrouping.All;
         const placedSpans = new Set<SpanItem>();
         let overrunningSpans: SpanItem[] = [];
         const siblingSweeps = new Map<SpanItem | string | undefined, SiblingSweep>();
@@ -2602,7 +2602,7 @@ interface ZoomSelection {
 /**
  * How far a sweep has got through a list of siblings.
  * running holds the placed siblings that the sweep has passed and that are still running.
- * With "all" grouping, a sibling laid out as a block is running until the last span in its block ends.
+ * With SpanGrouping.All, a sibling laid out as a block is running until the last span in its block ends.
  */
 interface SiblingSweep {
     nextIndex: number;

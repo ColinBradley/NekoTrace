@@ -1,13 +1,25 @@
 /**
  * Which spans the viewer keeps in the same block of rows as their parent.
- * - none: no spans. Each span goes in the first row below its parent that has room.
- * - contained: spans that don't overrun their parent.
- *   Overrunning spans are placed after all the others, wherever there is room below their parent.
- * - all: every span, including those that overrun their parent.
- *
  * A span overruns its parent when both are on the same clock and the span ends later.
+ * The values are written to the URL, so changing one breaks saved links.
  */
-export type SpanGrouping = "none" | "contained" | "all";
+export const SpanGrouping = {
+    /** No spans. Each span goes in the first row below its parent that has room. */
+    None: "none",
+
+    /**
+     * Spans that don't overrun their parent.
+     * Overrunning spans are placed after all the others, wherever there is room below their parent.
+     */
+    Contained: "contained",
+
+    /** Every span, including those that overrun their parent. */
+    All: "all",
+} as const;
+
+export type SpanGrouping = typeof SpanGrouping[keyof typeof SpanGrouping];
+
+export const DEFAULT_SPAN_GROUPING: SpanGrouping = SpanGrouping.All;
 
 export interface TraceViewOptions {
     readonly spanGrouping: SpanGrouping;
@@ -57,14 +69,14 @@ export function readOptionsFromUrl(): TraceViewOptions {
 
 function parseSpanGrouping(value: string | null): SpanGrouping {
     switch (value?.toLowerCase()) {
-        case "none":
+        case SpanGrouping.None:
         // Saved links can still have "false", from when the option was a checkbox.
         case "false":
-            return "none";
-        case "contained":
-            return "contained";
+            return SpanGrouping.None;
+        case SpanGrouping.Contained:
+            return SpanGrouping.Contained;
         default:
-            return "all";
+            return DEFAULT_SPAN_GROUPING;
     }
 }
 
